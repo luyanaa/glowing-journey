@@ -1,0 +1,8 @@
+{
+  "title": "Glowing Journey Phase 8A TTT Inputs",
+  "subtitle": "Observer checkpoints and locked Fold 0 evaluation inputs",
+  "description": "Private continuation inputs for Phase 8A causal online TTT evaluation and final summary generation.",
+  "id": "robinlu2001/glowing-journey-phase8a-ttt-inputs",
+  "licenses": [{"name": "other"}],
+  "keywords": ["neuroscience", "causal-inference", "time-series"]
+}

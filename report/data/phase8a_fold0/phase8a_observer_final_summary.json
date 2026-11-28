@@ -1,0 +1,49 @@
+{
+  "status": "complete",
+  "protocol": {
+    "dataset": "Randi causal pre40",
+    "fold": 0,
+    "test_trials": 637,
+    "pre_vols": 40,
+    "substeps": 4,
+    "observer_seeds": [42, 43, 44],
+    "shuffle_seed": 7
+  },
+  "observer_intact_mean_sd": {
+    "post_inlier_r2": [0.13569219907124838, 0.003258117997267636],
+    "evoked_stim_r2": [0.03433334603728463, 0.012959480664749105],
+    "evoked_hop1_r2": [0.019640447737273692, 0.003663628589442254],
+    "evoked_hop1_r": [0.158057827209071, 0.014464822650936664],
+    "evoked_hop1_amp_ratio": [0.09981011601896268, 0.004473647372180247],
+    "kernel_hop1_r2": [0.07497903311277787, 0.016327040241178942],
+    "kernel_hop1_r": [0.27920809429677684, 0.02830927797070793],
+    "evoked_hop2_r2": [0.0017841370475977225, 0.0007774866928018135],
+    "evoked_np_only_r2": [0.0035744814419407245, 0.0003699493149607397]
+  },
+  "observer_shuffle7": {
+    "post_inlier_r2": 0.1293085217475891,
+    "evoked_stim_r2": -0.04809202224767262,
+    "evoked_hop1_r2": 0.005766217557836684,
+    "evoked_hop1_amp_ratio": 0.052393271366054775,
+    "kernel_hop1_r2": 0.06504512667606355,
+    "kernel_hop1_r": 0.3308282899802901
+  },
+  "intact_mean_minus_shuffle7": {
+    "post_inlier_r2": 0.00638367732365927,
+    "evoked_stim_r2": 0.08242536828495725,
+    "evoked_hop1_r2": 0.013874230179437008,
+    "evoked_hop1_amp_ratio": 0.04741684465290791,
+    "kernel_hop1_r2": 0.009933906436714324
+  },
+  "stability_audit": {
+    "stable": true,
+    "finite": true,
+    "autonomous_A_spectral_radius": 0.9231913089752197,
+    "closed_loop_spectral_radius": 0.7764140180942679,
+    "A_decay_eig_min": 0.914095938205719,
+    "A_decay_eig_max": 0.923191308205719,
+    "max_abs_v_dev": 0.014878585934638977,
+    "max_z_norm": 0.42524367570877075
+  },
+  "source_of_record": "~/Documents/glowing-journey_runs/kaggle/phase8a-ttt-final/current/output/phase8a_final_summary.json"
+}

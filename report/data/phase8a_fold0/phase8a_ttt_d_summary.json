@@ -1,0 +1,42 @@
+{
+  "status": "complete",
+  "mode": "ttt_d",
+  "checkpoint_seed": 44,
+  "test_trials": 637,
+  "worms": 22,
+  "adapted_trials": 615,
+  "ttt_steps": 12,
+  "ttt_lr": 0.03,
+  "kl_weight": 3.0,
+  "nll_temp": 0.08,
+  "max_history": 12,
+  "zero_shot": {
+    "post_inlier_r2": 0.13526630401611328,
+    "evoked_stim_r2": 0.03489411730738512,
+    "evoked_hop1_r2": 0.02482134891654486,
+    "kernel_hop1_r2": 0.08654926982152122
+  },
+  "online": {
+    "post_inlier_r2": 0.13559389114379883,
+    "evoked_stim_r2": 0.07854526340426338,
+    "evoked_hop1_r2": 0.02447765165584559,
+    "evoked_hop1_r": 0.18091660601089843,
+    "evoked_hop1_amp_ratio": 0.10347299301268241,
+    "kernel_hop1_r2": 0.0982469798593063,
+    "kernel_hop1_r": 0.3185935549852997,
+    "evoked_hop2_r2": 0.002840347195138704
+  },
+  "deltas": {
+    "evoked_stim_r2": 0.04365114609687826,
+    "evoked_hop1_r2": -0.00034369726069927165,
+    "kernel_hop1_r2": 0.01169771003778508,
+    "intact_minus_shuffle_evoked_hop1_r2_zero_shot": 0.021368418709655335,
+    "intact_minus_shuffle_evoked_hop1_r2_online": 0.020060408061526425
+  },
+  "promotion_gate": {
+    "post_inlier_r2_pass": true,
+    "evoked_improved": true,
+    "pass": true
+  },
+  "source_of_record": "~/Documents/glowing-journey_runs/kaggle/phase8a-ttt-final/current/output/phase8a_ttt_d.json"
+}
