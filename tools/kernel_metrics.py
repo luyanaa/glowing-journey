@@ -37,6 +37,7 @@ def compute_pair_kernel_metrics(
     min_common_steps: int = 4,
     strong_thresh: float = 0.08,
     prefix: str = "kernel_hop1",
+    require_full_window: bool = False,
 ) -> Dict[str, float]:
     """Evaluate trial-averaged time-resolved response kernels K_ij(t).
 
@@ -45,6 +46,9 @@ def compute_pair_kernel_metrics(
     builds K_ij^true(t) and K_ij^pred(t) over valid time steps and evaluates
     curve correlation/RMSE/R2, AUC, peak amplitude/sign, peak latency, and
     spectral power correlation.
+
+    With require_full_window, omit pairs without support at every frame so
+    latency, AUC and spectra use the same physical time grid for every pair.
     """
     n_trials = yt_ev.shape[0]
     t0 = int(t0)
@@ -86,6 +90,8 @@ def compute_pair_kernel_metrics(
 
         for k_idx in range(keep_cols.size):
             step_ok = cnt_t[:, k_idx] >= 1
+            if require_full_window and not step_ok.all():
+                continue
             if int(step_ok.sum()) < int(min_common_steps):
                 continue
             denom = np.maximum(cnt_t[step_ok, k_idx], 1).astype(np.float64)
@@ -147,6 +153,8 @@ def compute_pair_kernel_metrics(
     if np.any(strong):
         out[f"{prefix}_sign_acc"] = float(np.mean(np.sign(pk_t_arr[strong]) == np.sign(pk_p_arr[strong])))
     if lat_t:
+        if require_full_window:
+            out[f"{prefix}_n_latency_pairs"] = len(lat_t)
         lat_t_arr = np.asarray(lat_t, dtype=np.float64)
         lat_p_arr = np.asarray(lat_p, dtype=np.float64)
         out[f"{prefix}_peak_latency_mae_s"] = float(mean_absolute_error(lat_t_arr, lat_p_arr))

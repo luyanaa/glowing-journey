@@ -167,6 +167,7 @@ class conductanceLayer(PyroModule):
         self.input_size = input_size
         self.dimensionless = bool(dimensionless)
         self.leak_gauge = str(leak_gauge)
+        self.clamp_unit_leak = False
         self.register_buffer("_dev_ref", torch.tensor(0.0))
         self.E = _sample_normal(self, -0.065, 0.005, shape=(input_size,), to_event=1)
         if self.dimensionless:
@@ -182,6 +183,9 @@ class conductanceLayer(PyroModule):
         """Return strictly positive effective leak conductance vector (N,)."""
         if self.dimensionless and self.leak_gauge == "zero_mean_log":
             raw = self.log_G_raw
+            # Keep the leak draw in the Pyro trace even when its physical effect is clamped.
+            if self.clamp_unit_leak:
+                return self.G
             return torch.clamp(torch.exp(raw - raw.mean()), min=1e-4)
         return torch.clamp(self.G, min=1e-4)
 
@@ -1989,6 +1993,7 @@ class RecurrentNematode(PyroModule):
         worm_latent_dim: int = 0,
         num_worms: int = 0,
         strain_obs_calib: bool = False,
+        ssm_prestim_physics: bool = True,
     ):
         super().__init__()
         self.model = model
@@ -2015,6 +2020,7 @@ class RecurrentNematode(PyroModule):
         self.ssm_smoother = bool(ssm_smoother)
         self.history_vols = int(history_vols)
         self.ssm_state_observer = bool(ssm_state_observer)
+        self.ssm_prestim_physics = bool(ssm_prestim_physics)
         self.ssm_min_decay = float(ssm_min_decay)
         self.worm_latent_dim = max(0, int(worm_latent_dim))
         self.num_worms = max(0, int(num_worms))
@@ -2387,7 +2393,7 @@ class RecurrentNematode(PyroModule):
                 m_pre_t = torch.ones_like(y_t) if pre_stim_mask is None else pre_stim_mask[:, t, :]
                 v, ca, b, syn_states, ssm_z, ssm_art, ar_state = self.latent_ssm.assimilate_full_state(
                     v, ca, b, syn_states, ssm_z, pre_stim_obs[:, t, :], m_pre_t, y_t,
-                    ssm_art=ssm_art, ar_state=ar_state, update_physics=True,
+                    ssm_art=ssm_art, ar_state=ar_state, update_physics=self.ssm_prestim_physics,
                 )
             if return_trajectories:
                 v_traj.append(v)
@@ -2733,7 +2739,8 @@ class RecurrentNematode(PyroModule):
                 m_f = (torch.ones_like(y_t) if pre_m is None else pre_m[:, t, :]) if (t < inject_t and t < pre_y.shape[1]) else obs_mask[:, t, :]
                 v, ca, b, syn_states, ssm_z, ssm_art, ar_state = self.latent_ssm.assimilate_full_state(
                     v, ca, b, syn_states, ssm_z, obs_f, m_f, y_t,
-                    ssm_art=ssm_art, ar_state=ar_state, update_physics=True,
+                    ssm_art=ssm_art, ar_state=ar_state,
+                    update_physics=(t >= inject_t or self.ssm_prestim_physics),
                 )
             elif t >= inject_t:
                 ssm_z = self.latent_ssm.filter_step(ssm_z, y_obs[:, t, :], obs_mask[:, t, :], y_t)

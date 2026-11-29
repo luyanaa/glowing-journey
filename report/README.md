@@ -907,3 +907,41 @@ With the original disjoint shuffle7 from §6.3, the intact mean ± sample SD is 
 
 The [control evidence record](data/phase8a_fold0/phase8a_control_evidence.json) links the per-arm evaluations and [v1 calibration replay](data/phase8a_fold0/unc31_wt_frozen_tier1_controls_v1.json) to the verified [Kaggle controls v1](https://www.kaggle.com/code/robinlu2001/glowing-journey-phase-8a-controls) archive. It also records the fingerprint of the separate local calibration baseline. The v1 aggregate is retained as run provenance only: it used the mismatched follow-up shuffle7.
 
+### 6.5 Phase 8A factorial: leak conductance × pre-stimulus physiological assimilation (Fold 0)
+
+**Protocol.** Four intact-connectome arms crossed retained heterogeneous leak (`H`) with effective unit leak (`U`, `G=1`), and direct pre-stimulus physiological state updates on/off. Both leak arms retained the seed-matched Stage-1 leak posterior. Off skips only observation-driven updates to voltage, calcium, bound indicator, and synaptic state; neural, artifact, and AR assimilation remain active. All four arms were retrained for 15 Stage-2 epochs from the same frozen Stage-1 checkpoint within each seed (42, 43, 44).
+
+The locked split contains 2031/516/637 train/validation/test trials from 70/18/22 recordings. From epochs 5/10/15, each arm and seed maximized validation `evoked_hop1_r2` among checkpoints within 5% (relative to magnitude) of its best validation `post_inlier_r2`. Only the two heterogeneous arms in seed 43 selected earlier epochs (on: 5; off: 10); all other cells selected epoch 15. All 12 checkpoints were locked before any test scoring. Seed 42 trained on Colab L4; seeds 43 and 44 trained on Kaggle T4 with the same trainer source. All arms were scored on the same Kaggle T4 with 16 posterior draws, evaluation seed 42, and the same split.
+
+Held-out scores are mean ± sample SD across three training seeds. The 1-hop amplitude ratio is predicted/observed standard deviation on the masked evoked observations, not a peak-height ratio. Observed kernels used 479 pairs with observations at every frame of the evaluation window; 350 pairs with a strong observed peak contributed to peak-latency MAE in every cell.
+
+| Held-out metric | U, on | U, off | H, on | H, off |
+|---|---:|---:|---:|---:|
+| `evoked_hop1_r2` | 0.02242 ± 0.00227 | 0.02960 ± 0.00086 | 0.03476 ± 0.00314 | 0.04313 ± 0.00290 |
+| `evoked_hop1_amp_ratio` | 0.10911 ± 0.00498 | 0.11327 ± 0.00159 | 0.16292 ± 0.00841 | 0.16629 ± 0.00734 |
+| `evoked_hop1_r` | 0.16415 ± 0.00739 | 0.19282 ± 0.00225 | 0.18838 ± 0.00802 | 0.21299 ± 0.00643 |
+| `post_inlier_r2` | 0.13597 ± 0.00256 | 0.13886 ± 0.00047 | 0.13838 ± 0.00422 | 0.13962 ± 0.00167 |
+| `evoked_stim_r2` | 0.03282 ± 0.01629 | 0.06178 ± 0.01273 | 0.01345 ± 0.01665 | 0.04166 ± 0.01256 |
+| `unconnected_r2` | 0.13999 ± 0.00439 | 0.13379 ± 0.00077 | 0.14162 ± 0.00514 | 0.13261 ± 0.00127 |
+| Observed 1-hop peak-latency MAE (s) | 2.60476 ± 0.02375 | 2.60238 ± 0.00825 | 2.61048 ± 0.00297 | 2.60333 ± 0.00812 |
+| Observed 1-hop kernel AUC MAE | 0.55786 ± 0.00301 | 0.55455 ± 0.00215 | 0.55138 ± 0.00305 | 0.54873 ± 0.00272 |
+
+Contrasts were formed within each seed, then summarized as mean ± sample SD. `H−U` averages across update settings; `on−off` averages across leak settings; the interaction is `(H−U)on − (H−U)off`.
+
+| Held-out metric | H−U | On−off | Interaction |
+|---|---:|---:|---:|
+| `evoked_hop1_r2` | +0.01293 ± 0.00206 | −0.00778 ± 0.00119 | −0.00119 ± 0.00154 |
+| `evoked_hop1_amp_ratio` | +0.05341 ± 0.00697 | −0.00376 ± 0.00355 | +0.00079 ± 0.00268 |
+| `evoked_hop1_r` | +0.02220 ± 0.00374 | −0.02664 ± 0.00396 | +0.00405 ± 0.00524 |
+| `post_inlier_r2` | +0.00158 ± 0.00210 | −0.00207 ± 0.00370 | +0.00165 ± 0.00201 |
+| `evoked_stim_r2` | −0.01975 ± 0.00043 | −0.02859 ± 0.00524 | +0.00074 ± 0.00220 |
+| `unconnected_r2` | +0.00022 ± 0.00175 | +0.00760 ± 0.00536 | +0.00281 ± 0.00228 |
+| Observed 1-hop peak-latency MAE (s) | +0.00333 ± 0.01164 | +0.00476 ± 0.00675 | +0.00476 ± 0.03491 |
+| Observed 1-hop kernel AUC MAE | −0.00615 ± 0.00113 | +0.00298 ± 0.00066 | −0.00067 ± 0.00052 |
+
+**Interpretation.** In every seed, heterogeneous leak improved 1-hop R², correlation, and amplitude ratio at both update settings. Direct physiological updates reduced 1-hop R² and correlation at both leak settings, with much smaller changes in amplitude ratio. Heterogeneous leak with updates off led 1-hop R² in all three seeds (`+0.02071 ± 0.00245` against unit leak with updates on), but even this arm captured only `0.166×` of the observed evoked dispersion. Peak-latency MAE remained approximately 2.60 s. Both factors reduced direct-stimulus R² on average, and enabling updates improved unconnected-neuron R² without a consistent gain in overall post-stimulus inlier fit. The 1-hop R² interaction changed sign across seeds; this is not evidence of a reproducible interaction or of exact additivity.
+
+The factorial compares separately retrained arms. It does not isolate an acute state perturbation at a fixed checkpoint, and it does not identify excessive post-onset autonomous feedback as the cause. In §6.4, cutting that feedback at a fixed checkpoint recovered only `+0.00096` 1-hop R². The three seed blocks share one test fold, and training platform varies between seed blocks; sample SD describes the observed spread across runs, not uncertainty over held-out recordings. There is no shuffled arm here. The next test is a Fold-0 intact/disjoint topology comparison with one trainer and platform, matched validation selection, and a predeclared direct-stimulus guardrail. Do not tune on this held-out fold or expand to five folds on this evidence.
+
+The [verified evidence record](data/phase8a_fold0/phase8a_factorial_evidence.json) contains all 12 scores, validation candidates, paired effects by seed, and checksums. The output of the [Kaggle notebook](https://www.kaggle.com/code/robinlu2001/glowing-journey-phase-8a-fold0-factorial) at version 1, `phase8a_factorial_results.tgz`, is retained outside the repository under `glowing-journey_runs/kaggle/phase8a-fold0-factorial/`; its SHA-256 matches the runtime log. The archive preserves the locked selections, per-arm `eval16.json` records, logs, and checkpoints.
+

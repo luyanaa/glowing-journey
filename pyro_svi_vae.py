@@ -638,6 +638,8 @@ def main() -> None:
                         help="Fix leak conductance scale and sample tau_m=C/G and normalized conductances kappa=g/G")
     parser.add_argument("--heterogeneous-leak-gauge", action="store_true",
                         help="Use global zero-mean log leak gauge (geom_mean(G)=1) preserving gap reciprocity")
+    parser.add_argument("--clamp-unit-leak", action="store_true",
+                        help="Force effective G=1 while retaining the frozen heterogeneous leak posterior and its draws")
     parser.add_argument("--latent-ssm", action="store_true",
                         help="Enable autonomous discrete-time stochastic LatentNeuralSSM residual")
     parser.add_argument("--latent-ssm-dim", default=16, type=int,
@@ -654,6 +656,8 @@ def main() -> None:
                         help="Use bidirectional smoothing posterior during training when --ssm-variational-traj is enabled")
     parser.add_argument("--ssm-state-observer", action="store_true",
                         help="Enable Phase 8A continuous causal physiological state assimilation over t < inject_t")
+    parser.add_argument("--no-ssm-prestim-physics", action="store_true",
+                        help="Keep neural/artifact/AR assimilation but disable direct pre-stimulus updates of V, Ca, bound indicator, and synapse state")
     parser.add_argument("--ssm-min-decay", default=0.0, type=float,
                         help="Minimum transition decay eigenvalue floor in LatentNeuralSSM (0 = disabled)")
     parser.add_argument("--rollout-loss-weight", default=0.0, type=float,
@@ -689,12 +693,34 @@ def main() -> None:
                         help="JSON with train/val/test index lists (nested CV fold); overrides test-size/val-fraction")
     parser.add_argument("--val-fraction", default=0.15, type=float,
                         help="Recording-grouped validation fraction held out from training")
-    parser.add_argument("--eval-test-each-save", action="store_true",
-                        help="Evaluate the locked test set at every save (default: final save only)")
+    parser.add_argument("--val-num-samples", default=4, type=int,
+                        help="Posterior predictive draws for checkpoint validation")
+    test_eval = parser.add_mutually_exclusive_group()
+    test_eval.add_argument("--eval-test-each-save", action="store_true",
+                           help="Evaluate the locked test set at every save (default: final save only)")
+    test_eval.add_argument("--skip-test-eval", action="store_true",
+                           help="Do not build a test loader or evaluate test data during checkpoint selection")
     parser.add_argument("--causal-preprocess", action="store_true",
                         help="Use past-only Hampel/baseline/normalization for the Randi preprocessing")
     parser.add_argument("--snapshot-dir", default=".", type=str)
     args = parser.parse_args()
+    if args.val_num_samples < 1:
+        parser.error("--val-num-samples must be positive")
+    observer = args.latent_ssm and args.ssm_state_observer
+    if args.no_ssm_prestim_physics and not observer:
+        parser.error("--no-ssm-prestim-physics requires --latent-ssm and --ssm-state-observer")
+    if args.clamp_unit_leak and not (
+        observer and args.heterogeneous_leak_gauge and args.dimensionless_physiology
+        and args.freeze_non_prestim and args.init_from
+    ):
+        parser.error("--clamp-unit-leak requires an Observer with a warm-started frozen heterogeneous leak posterior")
+    if args.clamp_unit_leak and args.freeze_nonedge_epochs:
+        parser.error("--clamp-unit-leak is incompatible with --freeze-nonedge-epochs")
+    observer_config = {
+        "heterogeneous_leak_gauge": args.heterogeneous_leak_gauge,
+        "clamp_unit_leak": args.clamp_unit_leak,
+        "ssm_prestim_physics": not args.no_ssm_prestim_physics,
+    } if observer else None
 
     pyro.clear_param_store()
     np.random.seed(args.seed)
@@ -843,7 +869,7 @@ def main() -> None:
         if val_ds is not None
         else None
     )
-    test_data = DataLoader(
+    test_data = None if args.skip_test_eval else DataLoader(
         test_ds,
         batch_size=min(eval_bs, len(test_ds)),
         pin_memory=pin,
@@ -870,6 +896,7 @@ def main() -> None:
         shuffle_seed=args.shuffle_connectome,
         shuffle_disjoint=args.shuffle_disjoint,
     )
+    step_model.Neuron.conductance.clamp_unit_leak = args.clamp_unit_leak
     if args.shuffle_connectome is not None and not args.use_model_adj_for_supervision:
         intact_ref = c302.readConnectome(
             "./data/CElegansNeuronTables.xls",
@@ -910,6 +937,7 @@ def main() -> None:
         ssm_min_decay=args.ssm_min_decay,
         worm_latent_dim=args.worm_latent_dim,
         num_worms=num_train_worms,
+        ssm_prestim_physics=not args.no_ssm_prestim_physics,
     )
     model = vae.VAElegans(
         rec_model,
@@ -922,6 +950,10 @@ def main() -> None:
         snap = torch.load(args.init_from, map_location=device, weights_only=False)
         state = snap["MODEL_STATE"]
         skipped, missing, unexpected = _load_compatible_state_dict(model, state)
+        if observer and args.freeze_non_prestim and args.heterogeneous_leak_gauge:
+            leak_keys = {"guide.neuron_log_G_raw_loc_unconstrained", "guide.neuron_log_G_raw_scale_unconstrained"}
+            if not leak_keys.issubset(state.keys() - set(skipped)):
+                raise ValueError("warm start does not supply compatible heterogeneous leak posterior tensors")
         expanded = _expand_scalar_kinetics(model, state) if args.per_neuron_kinetics else []
         print(
             f"Warm start from {args.init_from}: loaded compatible={len(state)-len(skipped)} "
@@ -1046,7 +1078,7 @@ def main() -> None:
                     val_data,
                     device,
                     guide=model.guide,
-                    num_samples=4,
+                    num_samples=args.val_num_samples,
                     pre_vols=args.pre_vols,
                     adjacency=supervision_adj,
                     drift_gate_mode=gate_mode,
@@ -1055,7 +1087,7 @@ def main() -> None:
                 )
                 print(f"  Val  | {format_eval_summary(val_metrics)}")
             test_metrics = {}
-            if args.eval_test_each_save or (epoch + 1) == args.total_epochs:
+            if test_data is not None and (args.eval_test_each_save or (epoch + 1) == args.total_epochs):
                 test_metrics = evaluate_predictions(
                     model,
                     test_data,
@@ -1069,7 +1101,8 @@ def main() -> None:
                     ma_adjacency=sup_ma_adj,
                 )
                 print(f"  Test | {format_eval_summary(test_metrics)}")
-            _save_snapshot(os.path.join(args.snapshot_dir, f"vae_epoch_{epoch+1}.pt"), model, model.guide, epoch + 1)
+            _save_snapshot(os.path.join(args.snapshot_dir, f"vae_epoch_{epoch+1}.pt"), model, model.guide,
+                           epoch + 1, observer_config=observer_config)
             metrics_path = os.path.join(args.snapshot_dir, f"metrics_epoch_{epoch+1}.json")
             with open(metrics_path, "w") as mf:
                 json.dump({"epoch": epoch + 1, "elbo_per_obs": avg_loss, "aux_loss": avg_aux if use_aux else 0.0,

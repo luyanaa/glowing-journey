@@ -63,6 +63,8 @@ def main() -> None:
                    help="RNG seed for deterministic posterior predictive draws")
     p.add_argument("--num-samples", default=16, type=int)
     p.add_argument("--pre-vols", default=10, type=int)
+    p.add_argument("--observed-kernels", action="store_true",
+                   help="Score hop1 kernels using observed samples and require full-window aggregate support")
     args = p.parse_args()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -91,6 +93,11 @@ def main() -> None:
     )
     use_prestim = not args.no_prestim_encoder
     snap = torch.load(args.checkpoint, map_location=device, weights_only=False)
+    observer_config = snap.get("OBSERVER_CONFIG", {})
+    if observer_config:
+        if not (args.latent_ssm and observer_config["heterogeneous_leak_gauge"] == args.heterogeneous_leak_gauge):
+            p.error("latent SSM and leak gauge must match the saved observer configuration")
+        step.Neuron.conductance.clamp_unit_leak = observer_config["clamp_unit_leak"]
     ms = snap["MODEL_STATE"]
     u_chem_t = next((ms[k] for k in ("decoder.U_chem_unconstrained", "decoder.U_chem") if k in ms), None)
     worm_b_t = next(
@@ -125,6 +132,7 @@ def main() -> None:
         ssm_min_decay=float(args.ssm_min_decay),
         worm_latent_dim=worm_dim_ckpt,
         num_worms=num_worms_ckpt,
+        ssm_prestim_physics=observer_config.get("ssm_prestim_physics", True),
     )
     model = vae.VAElegans(
         rec,
@@ -162,6 +170,7 @@ def main() -> None:
         adjacency=adjacency,
         np_adjacency=np_adjacency,
         ma_adjacency=ma_adjacency,
+        observed_kernels=args.observed_kernels,
     )
     result = {
         "metrics": metrics,
@@ -182,6 +191,8 @@ def main() -> None:
         "num_samples": args.num_samples,
         "test_trials": len(test_idx),
     }
+    if observer_config:
+        result["observer_config"] = observer_config
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w") as fh:
         json.dump(result, fh, indent=2)

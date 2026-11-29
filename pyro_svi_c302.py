@@ -181,7 +181,7 @@ def compute_predictive_calibration_metrics(
     )
 
 
-def _save_snapshot(snapshot_path: str, model, guide, epoch: int) -> None:
+def _save_snapshot(snapshot_path: str, model, guide, epoch: int, *, observer_config=None) -> None:
     target_model = model.module if hasattr(model, "module") else model
     snapshot = {
         "MODEL_STATE": target_model.state_dict(),
@@ -189,6 +189,8 @@ def _save_snapshot(snapshot_path: str, model, guide, epoch: int) -> None:
         "PARAM_STORE": pyro.get_param_store().get_state(),
         "EPOCHS_RUN": epoch,
     }
+    if observer_config is not None:
+        snapshot["OBSERVER_CONFIG"] = dict(observer_config)
     torch.save(snapshot, snapshot_path)
     print(f"Epoch {epoch} | Training snapshot saved at {snapshot_path}")
 
@@ -246,6 +248,7 @@ def compute_stratified_metrics(
     np_adjacency: Optional[np.ndarray] = None,
     ma_adjacency: Optional[np.ndarray] = None,
     dt_obs: float = 0.5,
+    observed_kernels: bool = False,
 ) -> Dict[str, float]:
     """Compute overall, inlier (|y|<=3), direct-stimulated, and connectome hop-stratified metrics."""
     valid = mask.astype(bool)
@@ -414,17 +417,23 @@ def compute_stratified_metrics(
                                     if np.any(strong):
                                         out["pair_evoked_hop1_sign_acc"] = float(np.mean(np.sign(pt[strong]) == np.sign(pp[strong])))
                                 from tools.kernel_metrics import compute_pair_kernel_metrics
+                                kernel_valid = ev_window
+                                if observed_kernels:
+                                    # Require a measured baseline and aggregate only observed post-stimulus values.
+                                    has_baseline = valid[:, :t0, :].any(axis=1)
+                                    kernel_valid = ev_window & valid & has_baseline[:, None, :]
                                 out.update(
                                     compute_pair_kernel_metrics(
                                         yt_ev,
                                         yp_ev,
                                         stim_target=stim_target,
                                         neu_sel=hop1_neu,
-                                        valid_ev=ev_window,
+                                        valid_ev=kernel_valid,
                                         t0=t0,
                                         t_ev_end=t_ev_end,
                                         dt_obs=dt_obs,
-                                        prefix="kernel_hop1",
+                                        prefix="kernel_hop1_observed" if observed_kernels else "kernel_hop1",
+                                        require_full_window=observed_kernels,
                                     )
                                 )
                     sub_in = sub_mask & (np.abs(y_true) <= 3.0)
@@ -497,6 +506,7 @@ def evaluate_predictions(
     evoked_window_vols: int = 16,
     np_adjacency: Optional[np.ndarray] = None,
     ma_adjacency: Optional[np.ndarray] = None,
+    observed_kernels: bool = False,
 ) -> Dict[str, float]:
     """Evaluate posterior predictive GCaMP fit with overall, stimulated, downstream, and calibration metrics."""
     if posterior_samples is not None:
@@ -697,6 +707,7 @@ def evaluate_predictions(
         np_adjacency=np_adjacency,
         ma_adjacency=ma_adjacency,
         dt_obs=dt_obs,
+        observed_kernels=observed_kernels,
     )
     out_metrics.update(_finalize_calibration_sums(calib_sums))
     return out_metrics

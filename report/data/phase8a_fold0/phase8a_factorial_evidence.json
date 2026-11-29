@@ -1,0 +1,1355 @@
+{
+  "scope": "Intact Phase 8A WT Fold-0 factorial; descriptive paired contrasts across three training seeds on one held-out split.",
+  "archive": {
+    "versioned_kernel": "robinlu2001/glowing-journey-phase-8a-fold0-factorial/1",
+    "status": "COMPLETE",
+    "archive": "phase8a_factorial_results.tgz",
+    "sha256": "33fcc7d7b81ebf419d4983a8f02510b509a37d52efa4563a8fd493db47a02659",
+    "logged_sha256_verified": true,
+    "bytes": 34410901,
+    "member_sha256": {
+      "results/protocol.json": "5c5354caef806e66dd87cbc68fbe0728fc15f9157b3ad494b2b4e0e82969af3e",
+      "results/colab_protocol.json": "53cd06b1e604f358745048a0a76a375731275a2594fb3b3723868afb494a9f33",
+      "results/locked_selections.json": "a9ffc33f4d4e9bf90cd2e4bb6e5d190927d038bd1260f67aeb3919a608d5ddf2",
+      "results/summary.json": "567e3f133e40312bc5b5433c20cbd5c4cd2141b5cf8f7d004d4d5d8855bf2d95"
+    }
+  },
+  "protocol": {
+    "fold": 0,
+    "inputs": {
+      "sha256": {
+        "cache": "0f5a3f72f86b9b18ef0bedac8a206c609af82dc35045c430862560f3a2e71359",
+        "split": "3de4283c6a4a13a7bdce10b5d8babd5a8af5ca03f18c8850d1bbf20dcb9f34c0",
+        "neuron_ids": "bfcde4c0ccaadce2f69f44c858caddd7c6f5b27aaac878975042b19fa3f7442d",
+        "stage1_seed42": "4fdfc032623dc02c16a33e66f8936806ed99f523178323a6a0bba7b9790d461d",
+        "stage1_seed43": "d6dea3cee5e41b59c93d575cf04cb0a406dd0bf7da05c7d0889ac01286f86a31",
+        "stage1_seed44": "9f0bc10229f30fcdd461faa2aaec672f64be9bfd5d2bb23215fd3eb8a9eccf6b"
+      },
+      "trial_counts": {
+        "train": 2031,
+        "val": 516,
+        "test": 637
+      },
+      "recording_counts": {
+        "train": 70,
+        "val": 18,
+        "test": 22
+      }
+    },
+    "source_sha256": {
+      "c302.py": "e2e3aaa8d86711c9569ad2181c4b3f734237f4e3c4345efa132cc959e917b858",
+      "pyro_svi_vae.py": "99596cbfe9ffef8e94f50b13c47f735796287926b741d1b81dd4d3efaa56fe1d",
+      "pyro_svi_c302.py": "637c0763329d91e1c8c31a9619f8008789f618fdcf7b16d59ebc011d798fccfc",
+      "vae.py": "fdc2b25b7475ace08eeed435e50fdd9ff78bde553130c84960f7be67558a81de",
+      "tcn.py": "e454d18405b1c9f76e88f9c31b397cfc0418bbc55a72f03a119ae738b7b8c277",
+      "utils.py": "fc92674922ac7d85685333cab9444df2cb86f2fc2046da4e23a3b8dfbf3ef43c",
+      "tools/eval_checkpoint.py": "b539037a992f440c3929e1ff215b62f6d634e2b31fffa75d8340eb24e66b647e",
+      "tools/kernel_metrics.py": "480c6846115e3c7cdd05bbd8b7695765f6ab22b746123c8d587d6f33b4e42f51",
+      "tools/run_phase8a_factorial.py": "9b39df49446211fc5129202c53d308d6c30706c8c05cf0180e6fcb81458c2e15",
+      "data/CElegansNeuronTables.xls": "e6e2d51cd6a056c6058ec163bf6020d1a43a0a8d48719f09dddd8687c3956d74",
+      "data/herm_full_edgelist.csv": "01b156b5206241b9cb318f2243149e5174b9eb9c78cf7157bca7f03a00ae3891",
+      "data/edgelist_NP.csv": "bec5f0c9526db1523ed73fb6a8b386de95d48a2fd5eae75a9a4889758102389b",
+      "data/edgelist_MA.csv": "5a206a6743479f4ae11eb82456378051c5d9aeb56ea5c1f82b121671c7fa2aa3"
+    },
+    "posterior_draws": 16,
+    "eval_seed": 42,
+    "selection_rule": "Among epochs 5/10/15 within 5% (relative to magnitude) of that arm/seed's best validation post_inlier_r2, maximize validation evoked_hop1_r2. Tie: higher validation post_inlier_r2, then later epoch. All selections fixed before scoring test.",
+    "handoff_sha256": "79b8774e12d013fad37b267eee9d8a1e220b0aa14eeab8c3ccd1d4d51de31f61",
+    "launcher_sha256": "1e0ada2f13beb935b2b15c5727ae049fe1c8bb6ad261c80e034931c77f7aa12c",
+    "colab_protocol_sha256": "53cd06b1e604f358745048a0a76a375731275a2594fb3b3723868afb494a9f33",
+    "runtime": {
+      "gpus": [
+        "Tesla T4",
+        "Tesla T4"
+      ],
+      "python": "3.13.16",
+      "torch": "2.11.0+cu130",
+      "cuda": "13.0",
+      "pyro": "1.9.2",
+      "numpy": "2.1.3",
+      "sklearn": "1.6.1"
+    },
+    "training_platform_by_seed": {
+      "42": "Colab L4",
+      "43": "Kaggle T4",
+      "44": "Kaggle T4"
+    },
+    "colab_runtime": {
+      "gpu": "NVIDIA L4",
+      "python": "3.13.16",
+      "torch": "2.14.1+cu130",
+      "cuda": "13.0",
+      "pyro": "1.9.2",
+      "numpy": "2.4.6",
+      "sklearn": "1.6.1"
+    },
+    "inference": "Descriptive Fold-0 contrasts paired within seed; training environment changed between seed blocks and scoring is shared."
+  },
+  "summary": {
+    "status": "complete",
+    "fold": 0,
+    "runs": [
+      {
+        "seed": 42,
+        "arm": "heterogeneous_on",
+        "observer_config": {
+          "heterogeneous_leak_gauge": true,
+          "clamp_unit_leak": false,
+          "ssm_prestim_physics": true
+        },
+        "checkpoint": "seed42_heterogeneous_on/vae_epoch_15.pt",
+        "checkpoint_sha256": "cb9800aff818c3aaaa0e5fc36003533e533b02f32bd6bdb5a8a5e6965ad60334",
+        "selected_epoch": 15,
+        "validation_background_floor": 0.14756956100463867,
+        "validation_candidates": [
+          {
+            "epoch": 5,
+            "evoked_hop1_r2": 0.02039207279240507,
+            "evoked_hop1_amp_ratio": 0.15077669573424335,
+            "evoked_hop1_r": 0.14401889178026953,
+            "post_inlier_r2": 0.15436053276062012
+          },
+          {
+            "epoch": 10,
+            "evoked_hop1_r2": 0.020806321404170047,
+            "evoked_hop1_amp_ratio": 0.14730809969242512,
+            "evoked_hop1_r": 0.14514976951036798,
+            "post_inlier_r2": 0.1553363800048828
+          },
+          {
+            "epoch": 15,
+            "evoked_hop1_r2": 0.023483197584959647,
+            "evoked_hop1_amp_ratio": 0.1573264632741012,
+            "evoked_hop1_r": 0.15466705656119742,
+            "post_inlier_r2": 0.15503758192062378
+          }
+        ],
+        "metrics": {
+          "evoked_hop1_r2": 0.03794614468331958,
+          "evoked_hop1_amp_ratio": 0.17210584381668495,
+          "evoked_hop1_r": 0.19635000221378945,
+          "post_inlier_r2": 0.13378041982650757,
+          "evoked_stim_r2": -0.003786496849476517,
+          "unconnected_r2": 0.1381722092628479,
+          "kernel_hop1_observed_n_pairs": 479,
+          "kernel_hop1_observed_n_latency_pairs": 350,
+          "kernel_hop1_observed_peak_latency_mae_s": 2.611428571428571,
+          "kernel_hop1_observed_auc_mae": 0.5479929975968285
+        },
+        "eval16_sha256": "679c57ae4ca943a0656193a436ae0c34a4a448a8a2efe31f5a446e8d3608b212"
+      },
+      {
+        "seed": 42,
+        "arm": "unit_off",
+        "observer_config": {
+          "heterogeneous_leak_gauge": true,
+          "clamp_unit_leak": true,
+          "ssm_prestim_physics": false
+        },
+        "checkpoint": "seed42_unit_off/vae_epoch_15.pt",
+        "checkpoint_sha256": "53ad6cf2207be40ebda25d7f19d27d3fe98a93a9d98787d4a5fdade424d038db",
+        "selected_epoch": 15,
+        "validation_background_floor": 0.1605852484703064,
+        "validation_candidates": [
+          {
+            "epoch": 5,
+            "evoked_hop1_r2": 0.01739846506014464,
+            "evoked_hop1_amp_ratio": 0.09340239257162121,
+            "evoked_hop1_r": 0.14057483867315398,
+            "post_inlier_r2": 0.09974628686904907
+          },
+          {
+            "epoch": 10,
+            "evoked_hop1_r2": 0.017678204217155713,
+            "evoked_hop1_amp_ratio": 0.09399858288090156,
+            "evoked_hop1_r": 0.1415933883033002,
+            "post_inlier_r2": 0.15890085697174072
+          },
+          {
+            "epoch": 15,
+            "evoked_hop1_r2": 0.02162850303417796,
+            "evoked_hop1_amp_ratio": 0.10207261915335661,
+            "evoked_hop1_r": 0.15710092054196512,
+            "post_inlier_r2": 0.1690371036529541
+          }
+        ],
+        "metrics": {
+          "evoked_hop1_r2": 0.030385475867002354,
+          "evoked_hop1_amp_ratio": 0.11501201827186094,
+          "evoked_hop1_r": 0.19437882188721903,
+          "post_inlier_r2": 0.13915985822677612,
+          "evoked_stim_r2": 0.047459189380971045,
+          "unconnected_r2": 0.1346544623374939,
+          "kernel_hop1_observed_n_pairs": 479,
+          "kernel_hop1_observed_n_latency_pairs": 350,
+          "kernel_hop1_observed_peak_latency_mae_s": 2.592857142857143,
+          "kernel_hop1_observed_auc_mae": 0.5525617772280549
+        },
+        "eval16_sha256": "5b7d3ca9bd3939a543c785f56d41c6ff50105e281575bc2d131362b6e2528259"
+      },
+      {
+        "seed": 42,
+        "arm": "heterogeneous_off",
+        "observer_config": {
+          "heterogeneous_leak_gauge": true,
+          "clamp_unit_leak": false,
+          "ssm_prestim_physics": false
+        },
+        "checkpoint": "seed42_heterogeneous_off/vae_epoch_15.pt",
+        "checkpoint_sha256": "fd6ad769547c8bc306cb526ec4a72c6a380d133c0b70fd5090b04b53ee3137c4",
+        "selected_epoch": 15,
+        "validation_background_floor": 0.16014114320278167,
+        "validation_candidates": [
+          {
+            "epoch": 5,
+            "evoked_hop1_r2": 0.025522976953404886,
+            "evoked_hop1_amp_ratio": 0.14626208689502587,
+            "evoked_hop1_r": 0.16110905594242814,
+            "post_inlier_r2": 0.10249274969100952
+          },
+          {
+            "epoch": 10,
+            "evoked_hop1_r2": 0.025895140834050423,
+            "evoked_hop1_amp_ratio": 0.14758174024168316,
+            "evoked_hop1_r": 0.16243395705869337,
+            "post_inlier_r2": 0.16214364767074585
+          },
+          {
+            "epoch": 15,
+            "evoked_hop1_r2": 0.028364967749821113,
+            "evoked_hop1_amp_ratio": 0.1575873849182503,
+            "evoked_hop1_r": 0.1701974259435698,
+            "post_inlier_r2": 0.1685696244239807
+          }
+        ],
+        "metrics": {
+          "evoked_hop1_r2": 0.04586044105347675,
+          "evoked_hop1_amp_ratio": 0.17305225481274875,
+          "evoked_hop1_r": 0.21907456861404895,
+          "post_inlier_r2": 0.14044511318206787,
+          "evoked_stim_r2": 0.027730178037888353,
+          "unconnected_r2": 0.13404524326324463,
+          "kernel_hop1_observed_n_pairs": 479,
+          "kernel_hop1_observed_n_latency_pairs": 350,
+          "kernel_hop1_observed_peak_latency_mae_s": 2.605714285714286,
+          "kernel_hop1_observed_auc_mae": 0.5456233839778998
+        },
+        "eval16_sha256": "e9eab58f983ffcfba6fc831f6d30ad3fbb08cd2b77b2940e1956236711a4ad8d"
+      },
+      {
+        "seed": 42,
+        "arm": "unit_on",
+        "observer_config": {
+          "heterogeneous_leak_gauge": true,
+          "clamp_unit_leak": true,
+          "ssm_prestim_physics": true
+        },
+        "checkpoint": "seed42_unit_on/vae_epoch_15.pt",
+        "checkpoint_sha256": "37c291bb0f73c0d5b011b89cbf0f599393b74a2f60037b089865dd5701e38bbe",
+        "selected_epoch": 15,
+        "validation_background_floor": 0.1471462368965149,
+        "validation_candidates": [
+          {
+            "epoch": 5,
+            "evoked_hop1_r2": 0.014426944986823842,
+            "evoked_hop1_amp_ratio": 0.09612792005325314,
+            "evoked_hop1_r": 0.12360042196417356,
+            "post_inlier_r2": 0.154890775680542
+          },
+          {
+            "epoch": 10,
+            "evoked_hop1_r2": 0.0137941750613787,
+            "evoked_hop1_amp_ratio": 0.09357444086632168,
+            "evoked_hop1_r": 0.12107930865180108,
+            "post_inlier_r2": 0.14897280931472778
+          },
+          {
+            "epoch": 15,
+            "evoked_hop1_r2": 0.017690562699447243,
+            "evoked_hop1_amp_ratio": 0.10103652208132188,
+            "evoked_hop1_r": 0.13832565873377434,
+            "post_inlier_r2": 0.15351057052612305
+          }
+        ],
+        "metrics": {
+          "evoked_hop1_r2": 0.02489197899813156,
+          "evoked_hop1_amp_ratio": 0.11277116491748715,
+          "evoked_hop1_r": 0.17265556710585256,
+          "post_inlier_r2": 0.13314688205718994,
+          "evoked_stim_r2": 0.01677258730412101,
+          "unconnected_r2": 0.13524246215820312,
+          "kernel_hop1_observed_n_pairs": 479,
+          "kernel_hop1_observed_n_latency_pairs": 350,
+          "kernel_hop1_observed_peak_latency_mae_s": 2.6014285714285714,
+          "kernel_hop1_observed_auc_mae": 0.5549925629604755
+        },
+        "eval16_sha256": "9fcab42af2f1d284f7f791bc9b7fe4c8bcfb4fa856f1a4c4d1ccaebf960ca7ec"
+      },
+      {
+        "seed": 43,
+        "arm": "heterogeneous_off",
+        "observer_config": {
+          "heterogeneous_leak_gauge": true,
+          "clamp_unit_leak": false,
+          "ssm_prestim_physics": false
+        },
+        "checkpoint": "seed43_heterogeneous_off/vae_epoch_10.pt",
+        "checkpoint_sha256": "66a47dd922852e9b42193acc093117f87aa7e5ce5aa9e310d495216f02629b1f",
+        "selected_epoch": 10,
+        "validation_background_floor": 0.15891839563846588,
+        "validation_candidates": [
+          {
+            "epoch": 5,
+            "evoked_hop1_r2": 0.027173641328148812,
+            "evoked_hop1_amp_ratio": 0.13089363302708878,
+            "evoked_hop1_r": 0.16939253641470364,
+            "post_inlier_r2": 0.10200607776641846
+          },
+          {
+            "epoch": 10,
+            "evoked_hop1_r2": 0.029192167038956107,
+            "evoked_hop1_amp_ratio": 0.14203556125652567,
+            "evoked_hop1_r": 0.17423021656458526,
+            "post_inlier_r2": 0.16349399089813232
+          },
+          {
+            "epoch": 15,
+            "evoked_hop1_r2": 0.0273666528011266,
+            "evoked_hop1_amp_ratio": 0.14435994116518255,
+            "evoked_hop1_r": 0.16771269991174442,
+            "post_inlier_r2": 0.16728252172470093
+          }
+        ],
+        "metrics": {
+          "evoked_hop1_r2": 0.04009152275320016,
+          "evoked_hop1_amp_ratio": 0.15847572476342148,
+          "evoked_hop1_r": 0.20627047888751543,
+          "post_inlier_r2": 0.13770681619644165,
+          "evoked_stim_r2": 0.045155352072472454,
+          "unconnected_r2": 0.1316472291946411,
+          "kernel_hop1_observed_n_pairs": 479,
+          "kernel_hop1_observed_n_latency_pairs": 350,
+          "kernel_hop1_observed_peak_latency_mae_s": 2.61,
+          "kernel_hop1_observed_auc_mae": 0.5498852506020944
+        },
+        "eval16_sha256": "4d38b6e140c7ea3112246dd9c2d24f2f006f8ad398f2adb11371c0bbf92e37d3"
+      },
+      {
+        "seed": 43,
+        "arm": "heterogeneous_on",
+        "observer_config": {
+          "heterogeneous_leak_gauge": true,
+          "clamp_unit_leak": false,
+          "ssm_prestim_physics": true
+        },
+        "checkpoint": "seed43_heterogeneous_on/vae_epoch_5.pt",
+        "checkpoint_sha256": "3b3fd04eefd53d0fd73e6e16176d41864820e28ce96aff6a19299cd8fc5a425f",
+        "selected_epoch": 5,
+        "validation_background_floor": 0.1568772554397583,
+        "validation_candidates": [
+          {
+            "epoch": 5,
+            "evoked_hop1_r2": 0.022884464187570952,
+            "evoked_hop1_amp_ratio": 0.13470234263276065,
+            "evoked_hop1_r": 0.15256037667614447,
+            "post_inlier_r2": 0.16513395309448242
+          },
+          {
+            "epoch": 10,
+            "evoked_hop1_r2": 0.023718652404145613,
+            "evoked_hop1_amp_ratio": 0.14630419316509702,
+            "evoked_hop1_r": 0.15486606751179152,
+            "post_inlier_r2": 0.15572571754455566
+          },
+          {
+            "epoch": 15,
+            "evoked_hop1_r2": 0.021973297618344656,
+            "evoked_hop1_amp_ratio": 0.1502607098364558,
+            "evoked_hop1_r": 0.1493279444063249,
+            "post_inlier_r2": 0.1555953025817871
+          }
+        ],
+        "metrics": {
+          "evoked_hop1_r2": 0.03167508198846547,
+          "evoked_hop1_amp_ratio": 0.15558730542958055,
+          "evoked_hop1_r": 0.1803126353810233,
+          "post_inlier_r2": 0.1392841935157776,
+          "evoked_stim_r2": 0.014677442145702657,
+          "unconnected_r2": 0.13915276527404785,
+          "kernel_hop1_observed_n_pairs": 479,
+          "kernel_hop1_observed_n_latency_pairs": 350,
+          "kernel_hop1_observed_peak_latency_mae_s": 2.607142857142857,
+          "kernel_hop1_observed_auc_mae": 0.5522359585013773
+        },
+        "eval16_sha256": "43524a36d7ca5cc10d84d4d31001f98790ec135124d0fefe8e2fc5e28fce5185"
+      },
+      {
+        "seed": 43,
+        "arm": "unit_on",
+        "observer_config": {
+          "heterogeneous_leak_gauge": true,
+          "clamp_unit_leak": true,
+          "ssm_prestim_physics": true
+        },
+        "checkpoint": "seed43_unit_on/vae_epoch_15.pt",
+        "checkpoint_sha256": "94ce0243fdaaefb249100fccad64d8f400eccd50d71d3d8f66da9af2b94a9858",
+        "selected_epoch": 15,
+        "validation_background_floor": 0.15130133628845216,
+        "validation_candidates": [
+          {
+            "epoch": 5,
+            "evoked_hop1_r2": 0.013934879832803393,
+            "evoked_hop1_amp_ratio": 0.08469076260667596,
+            "evoked_hop1_r": 0.12640994280570989,
+            "post_inlier_r2": 0.15926456451416016
+          },
+          {
+            "epoch": 10,
+            "evoked_hop1_r2": 0.014671729067907702,
+            "evoked_hop1_amp_ratio": 0.09111045423869284,
+            "evoked_hop1_r": 0.12721666551296568,
+            "post_inlier_r2": 0.15185105800628662
+          },
+          {
+            "epoch": 15,
+            "evoked_hop1_r2": 0.01572139068367051,
+            "evoked_hop1_amp_ratio": 0.09687154088168759,
+            "evoked_hop1_r": 0.13002136516702406,
+            "post_inlier_r2": 0.15496069192886353
+          }
+        ],
+        "metrics": {
+          "evoked_hop1_r2": 0.021949654549227815,
+          "evoked_hop1_amp_ratio": 0.11112777689497971,
+          "evoked_hop1_r": 0.1605865726072395,
+          "post_inlier_r2": 0.13815224170684814,
+          "evoked_stim_r2": 0.03234349904895584,
+          "unconnected_r2": 0.14082974195480347,
+          "kernel_hop1_observed_n_pairs": 479,
+          "kernel_hop1_observed_n_latency_pairs": 350,
+          "kernel_hop1_observed_peak_latency_mae_s": 2.63,
+          "kernel_hop1_observed_auc_mae": 0.557598634862536
+        },
+        "eval16_sha256": "6ce88221f7c5b17bc0bdc76e471f5391462c20049293279ab433f107aa1af39c"
+      },
+      {
+        "seed": 43,
+        "arm": "unit_off",
+        "observer_config": {
+          "heterogeneous_leak_gauge": true,
+          "clamp_unit_leak": true,
+          "ssm_prestim_physics": false
+        },
+        "checkpoint": "seed43_unit_off/vae_epoch_15.pt",
+        "checkpoint_sha256": "070af2766fde82aab0b404f97e3d99b31ab594052bb14b0edb51a0d54c3bfc63",
+        "selected_epoch": 15,
+        "validation_background_floor": 0.15864065289497375,
+        "validation_candidates": [
+          {
+            "epoch": 5,
+            "evoked_hop1_r2": 0.01698533203293151,
+            "evoked_hop1_amp_ratio": 0.08523910640318469,
+            "evoked_hop1_r": 0.14400782633943424,
+            "post_inlier_r2": 0.09719866514205933
+          },
+          {
+            "epoch": 10,
+            "evoked_hop1_r2": 0.019142498872607994,
+            "evoked_hop1_amp_ratio": 0.09336710597764467,
+            "evoked_hop1_r": 0.15005052022825263,
+            "post_inlier_r2": 0.16197103261947632
+          },
+          {
+            "epoch": 15,
+            "evoked_hop1_r2": 0.020145031497914023,
+            "evoked_hop1_amp_ratio": 0.0960532299565411,
+            "evoked_hop1_r": 0.15337868206839347,
+            "post_inlier_r2": 0.16699016094207764
+          }
+        ],
+        "metrics": {
+          "evoked_hop1_r2": 0.028683041280765598,
+          "evoked_hop1_amp_ratio": 0.11191159711015045,
+          "evoked_hop1_r": 0.19023547338521274,
+          "post_inlier_r2": 0.13910913467407227,
+          "evoked_stim_r2": 0.06607595920134468,
+          "unconnected_r2": 0.13357239961624146,
+          "kernel_hop1_observed_n_pairs": 479,
+          "kernel_hop1_observed_n_latency_pairs": 350,
+          "kernel_hop1_observed_peak_latency_mae_s": 2.607142857142857,
+          "kernel_hop1_observed_auc_mae": 0.5542467924946813
+        },
+        "eval16_sha256": "0a085dba8d8ffacc6517b0e2b5d9b7340c9077077745a7a91418c0d87e417d97"
+      },
+      {
+        "seed": 44,
+        "arm": "unit_off",
+        "observer_config": {
+          "heterogeneous_leak_gauge": true,
+          "clamp_unit_leak": true,
+          "ssm_prestim_physics": false
+        },
+        "checkpoint": "seed44_unit_off/vae_epoch_15.pt",
+        "checkpoint_sha256": "908b0cd238e4757c554dee8267f7f0a7262051a0d1ee105948ee5084a7f5ce67",
+        "selected_epoch": 15,
+        "validation_background_floor": 0.15935729146003724,
+        "validation_candidates": [
+          {
+            "epoch": 5,
+            "evoked_hop1_r2": 0.01736360395037173,
+            "evoked_hop1_amp_ratio": 0.08760901497151109,
+            "evoked_hop1_r": 0.1444798655236417,
+            "post_inlier_r2": 0.09601724147796631
+          },
+          {
+            "epoch": 10,
+            "evoked_hop1_r2": 0.018331971820217174,
+            "evoked_hop1_amp_ratio": 0.09508670194837193,
+            "evoked_hop1_r": 0.14456108245924248,
+            "post_inlier_r2": 0.15809255838394165
+          },
+          {
+            "epoch": 15,
+            "evoked_hop1_r2": 0.02087552137212323,
+            "evoked_hop1_amp_ratio": 0.10007503979669265,
+            "evoked_hop1_r": 0.15462888711998315,
+            "post_inlier_r2": 0.16774451732635498
+          }
+        ],
+        "metrics": {
+          "evoked_hop1_r2": 0.029736440728965197,
+          "evoked_hop1_amp_ratio": 0.11288384875881997,
+          "evoked_hop1_r": 0.19384152143114802,
+          "post_inlier_r2": 0.13832366466522217,
+          "evoked_stim_r2": 0.07181275464767212,
+          "unconnected_r2": 0.1331578493118286,
+          "kernel_hop1_observed_n_pairs": 479,
+          "kernel_hop1_observed_n_latency_pairs": 350,
+          "kernel_hop1_observed_peak_latency_mae_s": 2.607142857142857,
+          "kernel_hop1_observed_auc_mae": 0.556828465999064
+        },
+        "eval16_sha256": "0426066a267ad31dcf3c6ab45e73805ec426f04224df9ca99a6798989d72b883"
+      },
+      {
+        "seed": 44,
+        "arm": "heterogeneous_off",
+        "observer_config": {
+          "heterogeneous_leak_gauge": true,
+          "clamp_unit_leak": false,
+          "ssm_prestim_physics": false
+        },
+        "checkpoint": "seed44_heterogeneous_off/vae_epoch_15.pt",
+        "checkpoint_sha256": "c00ea7a425e4ac7bd235aa80f7fc6b215b3c0b659dac736847e668002725d465",
+        "selected_epoch": 15,
+        "validation_background_floor": 0.15994369387626647,
+        "validation_candidates": [
+          {
+            "epoch": 5,
+            "evoked_hop1_r2": 0.026498038101255394,
+            "evoked_hop1_amp_ratio": 0.1383616804127092,
+            "evoked_hop1_r": 0.16520440500515865,
+            "post_inlier_r2": 0.10091835260391235
+          },
+          {
+            "epoch": 10,
+            "evoked_hop1_r2": 0.02654273893381165,
+            "evoked_hop1_amp_ratio": 0.14488009417793338,
+            "evoked_hop1_r": 0.16470794986348677,
+            "post_inlier_r2": 0.15455842018127441
+          },
+          {
+            "epoch": 15,
+            "evoked_hop1_r2": 0.02788288014582574,
+            "evoked_hop1_amp_ratio": 0.14959114315947797,
+            "evoked_hop1_r": 0.16883607155474664,
+            "post_inlier_r2": 0.16836178302764893
+          }
+        ],
+        "metrics": {
+          "evoked_hop1_r2": 0.04344051307477159,
+          "evoked_hop1_amp_ratio": 0.16733650391272614,
+          "evoked_hop1_r": 0.21362744266891578,
+          "post_inlier_r2": 0.1407199501991272,
+          "evoked_stim_r2": 0.05210591042737933,
+          "unconnected_r2": 0.1321437954902649,
+          "kernel_hop1_observed_n_pairs": 479,
+          "kernel_hop1_observed_n_latency_pairs": 350,
+          "kernel_hop1_observed_peak_latency_mae_s": 2.5942857142857143,
+          "kernel_hop1_observed_auc_mae": 0.5506747046760008
+        },
+        "eval16_sha256": "5a6553cc534a783bb72d88763d38aa898e10a0e4566a8e5ab058013a7ece098e"
+      },
+      {
+        "seed": 44,
+        "arm": "heterogeneous_on",
+        "observer_config": {
+          "heterogeneous_leak_gauge": true,
+          "clamp_unit_leak": false,
+          "ssm_prestim_physics": true
+        },
+        "checkpoint": "seed44_heterogeneous_on/vae_epoch_15.pt",
+        "checkpoint_sha256": "94c988319e97621c11df708292170ecc49246d2de6ce0d59c7adf8816a47a043",
+        "selected_epoch": 15,
+        "validation_background_floor": 0.15572959184646606,
+        "validation_candidates": [
+          {
+            "epoch": 5,
+            "evoked_hop1_r2": 0.02058255740873549,
+            "evoked_hop1_amp_ratio": 0.1428292041999214,
+            "evoked_hop1_r": 0.14398710068163323,
+            "post_inlier_r2": 0.15282702445983887
+          },
+          {
+            "epoch": 10,
+            "evoked_hop1_r2": 0.020838477164592528,
+            "evoked_hop1_amp_ratio": 0.14564413219614794,
+            "evoked_hop1_r": 0.14504188548489047,
+            "post_inlier_r2": 0.15188342332839966
+          },
+          {
+            "epoch": 15,
+            "evoked_hop1_r2": 0.022796911144458254,
+            "evoked_hop1_amp_ratio": 0.1454906853001693,
+            "evoked_hop1_r": 0.15171460228270897,
+            "post_inlier_r2": 0.1639258861541748
+          }
+        ],
+        "metrics": {
+          "evoked_hop1_r2": 0.03465138077189911,
+          "evoked_hop1_amp_ratio": 0.16106626762086831,
+          "evoked_hop1_r": 0.18846496603014337,
+          "post_inlier_r2": 0.14206784963607788,
+          "evoked_stim_r2": 0.029449583506668042,
+          "unconnected_r2": 0.14752137660980225,
+          "kernel_hop1_observed_n_pairs": 479,
+          "kernel_hop1_observed_n_latency_pairs": 350,
+          "kernel_hop1_observed_peak_latency_mae_s": 2.612857142857143,
+          "kernel_hop1_observed_auc_mae": 0.5539021202514847
+        },
+        "eval16_sha256": "16e6555fbca6ce3dcf591c6b2c8a8bc35bdca81f2f9d5d42fa3156341d9795c4"
+      },
+      {
+        "seed": 44,
+        "arm": "unit_on",
+        "observer_config": {
+          "heterogeneous_leak_gauge": true,
+          "clamp_unit_leak": true,
+          "ssm_prestim_physics": true
+        },
+        "checkpoint": "seed44_unit_on/vae_epoch_15.pt",
+        "checkpoint_sha256": "64fabd860e340efec05f2231aab250e3069ae2d6a548cf1e021a4daa7ddd3a86",
+        "selected_epoch": 15,
+        "validation_background_floor": 0.1487130343914032,
+        "validation_candidates": [
+          {
+            "epoch": 5,
+            "evoked_hop1_r2": 0.013838857614060007,
+            "evoked_hop1_amp_ratio": 0.09054821169127232,
+            "evoked_hop1_r": 0.12283282748476124,
+            "post_inlier_r2": 0.15587878227233887
+          },
+          {
+            "epoch": 10,
+            "evoked_hop1_r2": 0.013622544981435447,
+            "evoked_hop1_amp_ratio": 0.09287759548496546,
+            "evoked_hop1_r": 0.12069597154524193,
+            "post_inlier_r2": 0.15654003620147705
+          },
+          {
+            "epoch": 15,
+            "evoked_hop1_r2": 0.01437402066817206,
+            "evoked_hop1_amp_ratio": 0.0917663815634815,
+            "evoked_hop1_r": 0.12520986589790917,
+            "post_inlier_r2": 0.15538430213928223
+          }
+        ],
+        "metrics": {
+          "evoked_hop1_r2": 0.02041562829869581,
+          "evoked_hop1_amp_ratio": 0.1034393033102747,
+          "evoked_hop1_r": 0.15922082304861573,
+          "post_inlier_r2": 0.13660472631454468,
+          "evoked_stim_r2": 0.04934780723436405,
+          "unconnected_r2": 0.14390510320663452,
+          "kernel_hop1_observed_n_pairs": 479,
+          "kernel_hop1_observed_n_latency_pairs": 350,
+          "kernel_hop1_observed_peak_latency_mae_s": 2.5828571428571427,
+          "kernel_hop1_observed_auc_mae": 0.5609911970919271
+        },
+        "eval16_sha256": "3b5d0a876eee6e520387e34d6e06920baa90c8775e45019e86b0ad0b5b718e0d"
+      }
+    ],
+    "contrasts": {
+      "evoked_hop1_r2": {
+        "arms": {
+          "unit_on": {
+            "by_seed": {
+              "42": 0.02489197899813156,
+              "43": 0.021949654549227815,
+              "44": 0.02041562829869581
+            },
+            "mean": 0.022419087282018395,
+            "sample_sd": 0.0022747976204590494
+          },
+          "unit_off": {
+            "by_seed": {
+              "42": 0.030385475867002354,
+              "43": 0.028683041280765598,
+              "44": 0.029736440728965197
+            },
+            "mean": 0.029601652625577717,
+            "sample_sd": 0.000859183772376361
+          },
+          "heterogeneous_on": {
+            "by_seed": {
+              "42": 0.03794614468331958,
+              "43": 0.03167508198846547,
+              "44": 0.03465138077189911
+            },
+            "mean": 0.03475753581456139,
+            "sample_sd": 0.003136878783203091
+          },
+          "heterogeneous_off": {
+            "by_seed": {
+              "42": 0.04586044105347675,
+              "43": 0.04009152275320016,
+              "44": 0.04344051307477159
+            },
+            "mean": 0.043130825627149504,
+            "sample_sd": 0.0028969008138401216
+          }
+        },
+        "heterogeneous_minus_unit": {
+          "by_seed": {
+            "42": 0.014264565435831211,
+            "43": 0.010566954455836108,
+            "44": 0.013969912409504848
+          },
+          "mean": 0.012933810767057389,
+          "sample_sd": 0.0020550454252781926
+        },
+        "physics_on_minus_off": {
+          "by_seed": {
+            "42": -0.006703896619513983,
+            "43": -0.007574913748136236,
+            "44": -0.009054972366570935
+          },
+          "mean": -0.007777927578073718,
+          "sample_sd": 0.0011886127432680776
+        },
+        "leak_by_physics_difference_in_differences": {
+          "by_seed": {
+            "42": -0.0024207995012863748,
+            "43": -0.0016830540331969068,
+            "44": 0.0005316801273969052
+          },
+          "mean": -0.0011907244690287921,
+          "sample_sd": 0.0015365790865630425
+        }
+      },
+      "evoked_hop1_amp_ratio": {
+        "arms": {
+          "unit_on": {
+            "by_seed": {
+              "42": 0.11277116491748715,
+              "43": 0.11112777689497971,
+              "44": 0.1034393033102747
+            },
+            "mean": 0.10911274837424718,
+            "sample_sd": 0.004981582601800911
+          },
+          "unit_off": {
+            "by_seed": {
+              "42": 0.11501201827186094,
+              "43": 0.11191159711015045,
+              "44": 0.11288384875881997
+            },
+            "mean": 0.11326915471361046,
+            "sample_sd": 0.0015857169842356238
+          },
+          "heterogeneous_on": {
+            "by_seed": {
+              "42": 0.17210584381668495,
+              "43": 0.15558730542958055,
+              "44": 0.16106626762086831
+            },
+            "mean": 0.16291980562237793,
+            "sample_sd": 0.008413811856337213
+          },
+          "heterogeneous_off": {
+            "by_seed": {
+              "42": 0.17305225481274875,
+              "43": 0.15847572476342148,
+              "44": 0.16733650391272614
+            },
+            "mean": 0.16628816116296546,
+            "sample_sd": 0.007344594880622556
+          }
+        },
+        "heterogeneous_minus_unit": {
+          "by_seed": {
+            "42": 0.0586874577200428,
+            "43": 0.04551182809393593,
+            "44": 0.05603980973224989
+          },
+          "mean": 0.053413031848742874,
+          "sample_sd": 0.0069695247720377215
+        },
+        "physics_on_minus_off": {
+          "by_seed": {
+            "42": -0.0015936321752187954,
+            "43": -0.0018361197745058316,
+            "44": -0.007857390870201549
+          },
+          "mean": -0.003762380939975392,
+          "sample_sd": 0.003548454565784959
+        },
+        "leak_by_physics_difference_in_differences": {
+          "by_seed": {
+            "42": 0.0012944423583099995,
+            "43": -0.0021045991186701973,
+            "44": 0.003174309156687441
+          },
+          "mean": 0.0007880507987757477,
+          "sample_sd": 0.0026756387001210546
+        }
+      },
+      "evoked_hop1_r": {
+        "arms": {
+          "unit_on": {
+            "by_seed": {
+              "42": 0.17265556710585256,
+              "43": 0.1605865726072395,
+              "44": 0.15922082304861573
+            },
+            "mean": 0.16415432092056925,
+            "sample_sd": 0.007393896671668844
+          },
+          "unit_off": {
+            "by_seed": {
+              "42": 0.19437882188721903,
+              "43": 0.19023547338521274,
+              "44": 0.19384152143114802
+            },
+            "mean": 0.19281860556785993,
+            "sample_sd": 0.0022531315651320182
+          },
+          "heterogeneous_on": {
+            "by_seed": {
+              "42": 0.19635000221378945,
+              "43": 0.1803126353810233,
+              "44": 0.18846496603014337
+            },
+            "mean": 0.18837586787498536,
+            "sample_sd": 0.008019054657072517
+          },
+          "heterogeneous_off": {
+            "by_seed": {
+              "42": 0.21907456861404895,
+              "43": 0.20627047888751543,
+              "44": 0.21362744266891578
+            },
+            "mean": 0.21299083005682673,
+            "sample_sd": 0.006425740046460286
+          }
+        },
+        "heterogeneous_minus_unit": {
+          "by_seed": {
+            "42": 0.024195090917383408,
+            "43": 0.017880534138043247,
+            "44": 0.0245150321096477
+          },
+          "mean": 0.022196885721691453,
+          "sample_sd": 0.0037414915256984943
+        },
+        "physics_on_minus_off": {
+          "by_seed": {
+            "42": -0.02222391059081298,
+            "43": -0.02780337214223269,
+            "44": -0.02989158751065235
+          },
+          "mean": -0.026639623414566008,
+          "sample_sd": 0.003964095188390247
+        },
+        "leak_by_physics_difference_in_differences": {
+          "by_seed": {
+            "42": -0.0010013116188930249,
+            "43": 0.003691057271481113,
+            "44": 0.009458221743759876
+          },
+          "mean": 0.004049322465449322,
+          "sample_sd": 0.005238962206679782
+        }
+      },
+      "post_inlier_r2": {
+        "arms": {
+          "unit_on": {
+            "by_seed": {
+              "42": 0.13314688205718994,
+              "43": 0.13815224170684814,
+              "44": 0.13660472631454468
+            },
+            "mean": 0.13596795002619425,
+            "sample_sd": 0.0025627171784378838
+          },
+          "unit_off": {
+            "by_seed": {
+              "42": 0.13915985822677612,
+              "43": 0.13910913467407227,
+              "44": 0.13832366466522217
+            },
+            "mean": 0.13886421918869019,
+            "sample_sd": 0.0004688204499923472
+          },
+          "heterogeneous_on": {
+            "by_seed": {
+              "42": 0.13378041982650757,
+              "43": 0.1392841935157776,
+              "44": 0.14206784963607788
+            },
+            "mean": 0.13837748765945435,
+            "sample_sd": 0.004217458932171931
+          },
+          "heterogeneous_off": {
+            "by_seed": {
+              "42": 0.14044511318206787,
+              "43": 0.13770681619644165,
+              "44": 0.1407199501991272
+            },
+            "mean": 0.13962395985921225,
+            "sample_sd": 0.0016659723029698273
+          }
+        },
+        "heterogeneous_minus_unit": {
+          "by_seed": {
+            "42": 0.0009593963623046875,
+            "43": -0.00013518333435058594,
+            "44": 0.003929704427719116
+          },
+          "mean": 0.0015846391518910725,
+          "sample_sd": 0.00210333652538136
+        },
+        "physics_on_minus_off": {
+          "by_seed": {
+            "42": -0.006338834762573242,
+            "43": 0.0003102421760559082,
+            "44": -0.00018551945686340332
+          },
+          "mean": -0.0020713706811269126,
+          "sample_sd": 0.0037040359290906764
+        },
+        "leak_by_physics_difference_in_differences": {
+          "by_seed": {
+            "42": -0.0006517171859741211,
+            "43": 0.0025342702865600586,
+            "44": 0.003066837787628174
+          },
+          "mean": 0.0016497969627380371,
+          "sample_sd": 0.002010878556338043
+        }
+      },
+      "evoked_stim_r2": {
+        "arms": {
+          "unit_on": {
+            "by_seed": {
+              "42": 0.01677258730412101,
+              "43": 0.03234349904895584,
+              "44": 0.04934780723436405
+            },
+            "mean": 0.0328212978624803,
+            "sample_sd": 0.016292865222408852
+          },
+          "unit_off": {
+            "by_seed": {
+              "42": 0.047459189380971045,
+              "43": 0.06607595920134468,
+              "44": 0.07181275464767212
+            },
+            "mean": 0.06178263440999595,
+            "sample_sd": 0.012731791453792921
+          },
+          "heterogeneous_on": {
+            "by_seed": {
+              "42": -0.003786496849476517,
+              "43": 0.014677442145702657,
+              "44": 0.029449583506668042
+            },
+            "mean": 0.013446842934298061,
+            "sample_sd": 0.0166521782411298
+          },
+          "heterogeneous_off": {
+            "by_seed": {
+              "42": 0.027730178037888353,
+              "43": 0.045155352072472454,
+              "44": 0.05210591042737933
+            },
+            "mean": 0.04166381351258005,
+            "sample_sd": 0.012557356947918282
+          }
+        },
+        "heterogeneous_minus_unit": {
+          "by_seed": {
+            "42": -0.02014404774834011,
+            "43": -0.019293332016062703,
+            "44": -0.019802533973994396
+          },
+          "mean": -0.01974663791279907,
+          "sample_sd": 0.00042810348226677045
+        },
+        "physics_on_minus_off": {
+          "by_seed": {
+            "42": -0.031101638482107452,
+            "43": -0.03210518503957932,
+            "44": -0.02256063716700968
+          },
+          "mean": -0.028589153562898817,
+          "sample_sd": 0.005244905516296889
+        },
+        "leak_by_physics_difference_in_differences": {
+          "by_seed": {
+            "42": -0.0008300728105148369,
+            "43": 0.003254550225619046,
+            "44": -0.00019137950740322207
+          },
+          "mean": 0.0007443659692336624,
+          "sample_sd": 0.002197214380667869
+        }
+      },
+      "unconnected_r2": {
+        "arms": {
+          "unit_on": {
+            "by_seed": {
+              "42": 0.13524246215820312,
+              "43": 0.14082974195480347,
+              "44": 0.14390510320663452
+            },
+            "mean": 0.1399924357732137,
+            "sample_sd": 0.004391599789915797
+          },
+          "unit_off": {
+            "by_seed": {
+              "42": 0.1346544623374939,
+              "43": 0.13357239961624146,
+              "44": 0.1331578493118286
+            },
+            "mean": 0.133794903755188,
+            "sample_sd": 0.000772718387275728
+          },
+          "heterogeneous_on": {
+            "by_seed": {
+              "42": 0.1381722092628479,
+              "43": 0.13915276527404785,
+              "44": 0.14752137660980225
+            },
+            "mean": 0.14161545038223267,
+            "sample_sd": 0.005138126699186755
+          },
+          "heterogeneous_off": {
+            "by_seed": {
+              "42": 0.13404524326324463,
+              "43": 0.1316472291946411,
+              "44": 0.1321437954902649
+            },
+            "mean": 0.1326120893160502,
+            "sample_sd": 0.0012657378080616003
+          }
+        },
+        "heterogeneous_minus_unit": {
+          "by_seed": {
+            "42": 0.001160264015197754,
+            "43": -0.0018010735511779785,
+            "44": 0.001301109790802002
+          },
+          "mean": 0.00022010008494059244,
+          "sample_sd": 0.0017518037942737665
+        },
+        "physics_on_minus_off": {
+          "by_seed": {
+            "42": 0.00235748291015625,
+            "43": 0.007381439208984375,
+            "44": 0.01306241750717163
+          },
+          "mean": 0.007600446542104085,
+          "sample_sd": 0.005355826672005393
+        },
+        "leak_by_physics_difference_in_differences": {
+          "by_seed": {
+            "42": 0.003538966178894043,
+            "43": 0.00024819374084472656,
+            "44": 0.004630327224731445
+          },
+          "mean": 0.0028058290481567383,
+          "sample_sd": 0.002281203850382421
+        }
+      },
+      "kernel_hop1_observed_n_pairs": {
+        "arms": {
+          "unit_on": {
+            "by_seed": {
+              "42": 479,
+              "43": 479,
+              "44": 479
+            },
+            "mean": 479,
+            "sample_sd": 0.0
+          },
+          "unit_off": {
+            "by_seed": {
+              "42": 479,
+              "43": 479,
+              "44": 479
+            },
+            "mean": 479,
+            "sample_sd": 0.0
+          },
+          "heterogeneous_on": {
+            "by_seed": {
+              "42": 479,
+              "43": 479,
+              "44": 479
+            },
+            "mean": 479,
+            "sample_sd": 0.0
+          },
+          "heterogeneous_off": {
+            "by_seed": {
+              "42": 479,
+              "43": 479,
+              "44": 479
+            },
+            "mean": 479,
+            "sample_sd": 0.0
+          }
+        },
+        "heterogeneous_minus_unit": {
+          "by_seed": {
+            "42": 0.0,
+            "43": 0.0,
+            "44": 0.0
+          },
+          "mean": 0.0,
+          "sample_sd": 0.0
+        },
+        "physics_on_minus_off": {
+          "by_seed": {
+            "42": 0.0,
+            "43": 0.0,
+            "44": 0.0
+          },
+          "mean": 0.0,
+          "sample_sd": 0.0
+        },
+        "leak_by_physics_difference_in_differences": {
+          "by_seed": {
+            "42": 0,
+            "43": 0,
+            "44": 0
+          },
+          "mean": 0,
+          "sample_sd": 0.0
+        }
+      },
+      "kernel_hop1_observed_n_latency_pairs": {
+        "arms": {
+          "unit_on": {
+            "by_seed": {
+              "42": 350,
+              "43": 350,
+              "44": 350
+            },
+            "mean": 350,
+            "sample_sd": 0.0
+          },
+          "unit_off": {
+            "by_seed": {
+              "42": 350,
+              "43": 350,
+              "44": 350
+            },
+            "mean": 350,
+            "sample_sd": 0.0
+          },
+          "heterogeneous_on": {
+            "by_seed": {
+              "42": 350,
+              "43": 350,
+              "44": 350
+            },
+            "mean": 350,
+            "sample_sd": 0.0
+          },
+          "heterogeneous_off": {
+            "by_seed": {
+              "42": 350,
+              "43": 350,
+              "44": 350
+            },
+            "mean": 350,
+            "sample_sd": 0.0
+          }
+        },
+        "heterogeneous_minus_unit": {
+          "by_seed": {
+            "42": 0.0,
+            "43": 0.0,
+            "44": 0.0
+          },
+          "mean": 0.0,
+          "sample_sd": 0.0
+        },
+        "physics_on_minus_off": {
+          "by_seed": {
+            "42": 0.0,
+            "43": 0.0,
+            "44": 0.0
+          },
+          "mean": 0.0,
+          "sample_sd": 0.0
+        },
+        "leak_by_physics_difference_in_differences": {
+          "by_seed": {
+            "42": 0,
+            "43": 0,
+            "44": 0
+          },
+          "mean": 0,
+          "sample_sd": 0.0
+        }
+      },
+      "kernel_hop1_observed_peak_latency_mae_s": {
+        "arms": {
+          "unit_on": {
+            "by_seed": {
+              "42": 2.6014285714285714,
+              "43": 2.63,
+              "44": 2.5828571428571427
+            },
+            "mean": 2.604761904761905,
+            "sample_sd": 0.023747538361507965
+          },
+          "unit_off": {
+            "by_seed": {
+              "42": 2.592857142857143,
+              "43": 2.607142857142857,
+              "44": 2.607142857142857
+            },
+            "mean": 2.6023809523809525,
+            "sample_sd": 0.008247860988423197
+          },
+          "heterogeneous_on": {
+            "by_seed": {
+              "42": 2.611428571428571,
+              "43": 2.607142857142857,
+              "44": 2.612857142857143
+            },
+            "mean": 2.6104761904761906,
+            "sample_sd": 0.002973808570665886
+          },
+          "heterogeneous_off": {
+            "by_seed": {
+              "42": 2.605714285714286,
+              "43": 2.61,
+              "44": 2.5942857142857143
+            },
+            "mean": 2.6033333333333335,
+            "sample_sd": 0.008123201004396141
+          }
+        },
+        "heterogeneous_minus_unit": {
+          "by_seed": {
+            "42": 0.011428571428571344,
+            "43": -0.010000000000000009,
+            "44": 0.008571428571428674
+          },
+          "mean": 0.003333333333333336,
+          "sample_sd": 0.011635039736067252
+        },
+        "physics_on_minus_off": {
+          "by_seed": {
+            "42": 0.0071428571428568954,
+            "43": 0.010000000000000009,
+            "44": -0.0028571428571428914
+          },
+          "mean": 0.004761904761904671,
+          "sample_sd": 0.006751165180360849
+        },
+        "leak_by_physics_difference_in_differences": {
+          "by_seed": {
+            "42": -0.0028571428571431134,
+            "43": -0.025714285714285356,
+            "44": 0.04285714285714315
+          },
+          "mean": 0.004761904761904893,
+          "sample_sd": 0.03491486243775881
+        }
+      },
+      "kernel_hop1_observed_auc_mae": {
+        "arms": {
+          "unit_on": {
+            "by_seed": {
+              "42": 0.5549925629604755,
+              "43": 0.557598634862536,
+              "44": 0.5609911970919271
+            },
+            "mean": 0.5578607983049796,
+            "sample_sd": 0.0030078979559934366
+          },
+          "unit_off": {
+            "by_seed": {
+              "42": 0.5525617772280549,
+              "43": 0.5542467924946813,
+              "44": 0.556828465999064
+            },
+            "mean": 0.5545456785739334,
+            "sample_sd": 0.0021489899798374603
+          },
+          "heterogeneous_on": {
+            "by_seed": {
+              "42": 0.5479929975968285,
+              "43": 0.5522359585013773,
+              "44": 0.5539021202514847
+            },
+            "mean": 0.5513770254498969,
+            "sample_sd": 0.0030467617443995865
+          },
+          "heterogeneous_off": {
+            "by_seed": {
+              "42": 0.5456233839778998,
+              "43": 0.5498852506020944,
+              "44": 0.5506747046760008
+            },
+            "mean": 0.5487277797519983,
+            "sample_sd": 0.0027173082775758892
+          }
+        },
+        "heterogeneous_minus_unit": {
+          "by_seed": {
+            "42": -0.006968979306901046,
+            "43": -0.004862109126872849,
+            "44": -0.006621419081752844
+          },
+          "mean": -0.006150835838508913,
+          "sample_sd": 0.0011295184507078646
+        },
+        "physics_on_minus_off": {
+          "by_seed": {
+            "42": 0.0024001996756746746,
+            "43": 0.002851275133568809,
+            "44": 0.0036950733341735154
+          },
+          "mean": 0.002982182714472333,
+          "sample_sd": 0.0006572876416927771
+        },
+        "leak_by_physics_difference_in_differences": {
+          "by_seed": {
+            "42": -6.117211349188079e-05,
+            "43": -0.0010011344685717516,
+            "44": -0.0009353155173792427
+          },
+          "mean": -0.0006658740331476251,
+          "sample_sd": 0.0005247202514774202
+        }
+      }
+    },
+    "wall_seconds": 10235.779672343999
+  }
+}
