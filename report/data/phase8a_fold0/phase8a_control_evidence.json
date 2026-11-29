@@ -1,0 +1,141 @@
+{
+  "scope": "Fold-0 observer topology diagnostic and cross-strain validation; not five-fold confirmation",
+  "observer_topology": {
+    "split_sha256": "3de4283c6a4a13a7bdce10b5d8babd5a8af5ca03f18c8850d1bbf20dcb9f34c0",
+    "split_trial_counts": {"train": 2031, "val": 516, "test": 637},
+    "local_sklearn_1_9_1_regeneration": {"train": 1964, "val": 583, "test": 637, "test_trial_symmetric_difference": 818, "test_recording_symmetric_difference": 28},
+    "wired_adjacency_entries": {"intact": 5044, "shuffle7": 5669, "shuffle8": 5683, "shuffle9": 5681},
+    "wired_overlap_with_intact": {"shuffle7": 0, "shuffle8": 0, "shuffle9": 0},
+    "null_description": "Degree histograms of the chemical and gap entry layers match; the union and per-neuron degrees do not. The null does not isolate edge identity at fixed neuron-level degree.",
+    "intact_evoked_hop1_r2_by_seed": {"42": 0.018487133342761086, "43": 0.01669225403386254, "44": 0.023741955835197448},
+    "verified_disjoint_shuffle7": {
+      "kernel": "robinlu2001/glowing-journey-phase-8a-t4x2",
+      "artifact_path": "observer_disjoint_shuffle7_eval16.json",
+      "eval16_sha256": "2e0b0b079a6b37320634c87835f64c5a404bf9e41e7f574fcf6c68a27dfefcf0",
+      "summary_sha256": "08c23241c5d6d3c71c48a49c3ed46b6a09d051968d8576ced61cd77eda67eda9",
+      "launcher_log_sha256": "d36dc6fe0ecc3d864e257fc46d4a3feac94281fa0b8e8e3445b2772141d2ca6e",
+      "stage1_epoch": 20,
+      "stage1_checkpoint_sha256": "74eaddb8aeff603bc827d88bf72ffb5ada4fdc9fcec568331389fd654635fe54",
+      "stage2_selected_epoch": 5,
+      "stage2_selection_metric": "post_inlier_r2",
+      "evoked_hop1_r2": 0.005927339607161519,
+      "intact_mean_minus_shuffle7": 0.013713108130112173,
+      "protocol_verified": "Original Stage-1 and Stage-2 launcher commands used --shuffle-disjoint; nested runner forwarded it to training and evaluation. Stage-2 log confirms the Stage-1 warm start and the recovered split is byte-identical to the controls input."
+    },
+    "excluded_followup_shuffle7": {
+      "kernel": "robinlu2001/glowing-journey-phase-8a-observer-followup-t4x2",
+      "evoked_hop1_r2": 0.005766217557836684,
+      "checkpoint_sha256": "c8687f7faf77d743dc444eac85a33ff44ca4c291f0b20d239bffcddc248d7ec0",
+      "reason": "Follow-up Stage 2 omitted --shuffle-disjoint after disjoint Stage 1. The TTT input is byte-identical to this checkpoint, and controls v1 received the same historical score in observer_summary.json. Neither TTT shuffle contrasts nor a v1 gate using that score qualify as matched disjoint evidence."
+    },
+    "replay": {
+      "kernel": "robinlu2001/glowing-journey-phase-8a-controls",
+      "version": 1,
+      "last_observed_status": "COMPLETE",
+      "runtime_preflight": {"gpus": ["Tesla T4", "Tesla T4"], "split_trial_counts": [2031, 516, 637], "unc31_recordings": 15, "unc31_trials": 527, "graph_disjointness_checks_passed": true},
+      "pinned_repo_commit": "ab2605d9182c8ba4dfc8b5e676902e06dc7b05f2",
+      "runner_sha256": "be69139c00639acb8052f9a2566ca4bf60a3f351b42cf2dbb331df03e5c140b6",
+      "archive_path": "~/Documents/glowing-journey_runs/kaggle/phase8a-controls-final/validated/controls-v1.pWBGiB/phase8a_controls_results.tgz",
+      "archive_sha256": "5233428ed9b51aec9a7a16faefadf89e66c5979ac65b54704d5420a4c1ed3804",
+      "provenance_sha256": "355fe2aadb0f569355615dcc355a00ff559a93a28c507963095c4b61f0dde510",
+      "verified_output_member_count": 27,
+      "excluded_embedded_gate_sha256": "22c6229d17a550d167787a6c6a3933612352b96eee4ebf29dffbce5e2f78013d"
+    },
+    "reviewed_runner": {
+      "path": "../../../tools/kaggle_phase8a_controls/phase8a_controls.py",
+      "sha256": "f460b8e657c5cbf188173547a64e83e03dbd880dd95034b3f6ec00b82638c243",
+      "submitted_as_v1": false,
+      "input_requirement": "Add observer_disjoint_shuffle7_eval16.json and its SHA256 to the controls input manifest before a new submission.",
+      "verification": "Local checks verify input fingerprints, reject the historical mismatched shuffle7 and changed neuron ordering, and check descriptive Delta/SE arithmetic. The revision is not a rerun of controls v1."
+    },
+    "comparison_scope": "Mixed revisions: shuffle8/9 use ab2605d with a fused auxiliary update; at least intact seeds 42/43 predate that change. Any contrast over these six scores is descriptive and does not satisfy a training-matched topology gate.",
+    "descriptive_3_vs_3": {
+      "metric": "evoked_hop1_r2",
+      "intact_mean": 0.019640447737273692,
+      "intact_sample_sd": 0.003663628589442254,
+      "shuffle_by_seed": {"7": 0.005927339607161519, "8": 0.001029871809292704, "9": 0.010240739142184152},
+      "shuffle_mean": 0.0057326501862127914,
+      "shuffle_sample_sd": 0.00460851898488047,
+      "delta": 0.013907797551060901,
+      "se": 0.0033990499493918576,
+      "delta_over_se": 4.091672013689949,
+      "se_formula": "sqrt(s_intact^2/3 + s_shuffle^2/3)",
+      "numeric_rule": "intact_mean > 0 and delta > SE",
+      "meets_numeric_rule": true,
+      "eligible_as_matched_gate": false,
+      "observer_summary_sha256": "07b8b2bf71ff7e0e5256c5755bc3e57d995ff94d036fba1f7d70b97de688d2c4",
+      "new_shuffle_results": {
+        "8": {
+          "stage1_epoch": 20,
+          "stage2_selected_epoch": 15,
+          "validation_post_inlier_r2": 0.1453930139541626,
+          "test_post_inlier_r2": 0.12535357475280762,
+          "checkpoint_sha256": "0a2194f452cbfefca13caab2fa91762f6d9d26116839f730b3ccbc50c4c9a21c",
+          "eval16_artifact": "observer_disjoint_shuffle8_eval16.json",
+          "eval16_sha256": "9f55f32394b4c65afcd34b94c594894668accfee0f02fb4f6631794fc99e96a0"
+        },
+        "9": {
+          "stage1_epoch": 25,
+          "stage2_selected_epoch": 15,
+          "validation_post_inlier_r2": 0.13947874307632446,
+          "test_post_inlier_r2": 0.12196630239486694,
+          "checkpoint_sha256": "ae5955c684b4019a440574b07085840236febd3b7d014b45c555737110ebda27",
+          "eval16_artifact": "observer_disjoint_shuffle9_eval16.json",
+          "eval16_sha256": "d0f4627abb49712a7d8ad0b1f67854000f2734596c0e0559b58f43d1352bdc45"
+        }
+      }
+    },
+    "gate_3_vs_3": null
+  },
+  "unc31_archived_tier1_cv": {
+    "source": "unc31_wt_frozen_tier1_cv.json (local archived result)",
+    "source_sha256": "bb4d968ce8562b977e1442ee1f51c774387c368a3d4b1adeb943c6675fec6922",
+    "checkpoint": "p7_exp3_prior_equal/fold0/intact_seed42/vae_epoch_15.pt",
+    "checkpoint_sha256": "fee714984880961c04616afa8c1e513273ae20bab701b93a338a9413c706afa5",
+    "unc31_cache_sha256": "94dda99dd8899bfd247135f2965f9c11cc1faf4c0330dcf8e0b446d6634f7737",
+    "recordings": 15,
+    "trials": 527,
+    "pre_vols": 40,
+    "substeps": 4,
+    "num_samples": 8,
+    "calibration_steps": 10,
+    "held_out_trials_by_fold": [175, 178, 174],
+    "evoked_hop1_r2_by_fold": [0.021982613052499378, 0.03085520509736228, 0.07126395593983836],
+    "evoked_hop1_r2_mean": 0.04136725802990001,
+    "evoked_hop1_r2_sample_sd": 0.02626861495848659,
+    "full_minus_np_zero_np_stratum_r2_mean": 0.0011296951635405932,
+    "full_minus_ma_zero_ma_stratum_r2_mean": 0.0005382164162606914,
+    "uncalibrated_matched_np_exclusive": {
+      "pairs": 371,
+      "wt_minus_unc31_observed_mean_auc": -0.056280450055329515,
+      "wt_minus_unc31_predicted_mean_auc": 1.559235755544949e-08,
+      "delta_kernel_r": -0.03884812843457794
+    },
+    "limitation": "WT NP/MA checkpoint, not the wired observer. Tier-1 adapts GCaMP gain/offset, stimulus gain, and observation noise while synaptic parameters stay frozen. Ablation contrasts do not establish a selective biological knockout mechanism."
+  },
+  "unc31_controls_v1_tier1_cv": {
+    "source": "unc31_wt_frozen_tier1_controls_v1.json",
+    "source_sha256": "f80e3a53796b50c95e7916458ab953ee01a8d1a03e80a5f5a8668728e0787ccb",
+    "checkpoint_sha256": "fee714984880961c04616afa8c1e513273ae20bab701b93a338a9413c706afa5",
+    "unc31_cache_sha256": "94dda99dd8899bfd247135f2965f9c11cc1faf4c0330dcf8e0b446d6634f7737",
+    "recordings": 15,
+    "trials": 527,
+    "pre_vols": 40,
+    "substeps": 4,
+    "num_samples": 8,
+    "calibration_steps": 10,
+    "held_out_trials_by_fold": [175, 178, 174],
+    "evoked_hop1_r2_by_fold": [0.022602313302422794, 0.0313297628827337, 0.07143495554373935],
+    "evoked_hop1_r2_mean": 0.041789010576298614,
+    "evoked_hop1_r2_sample_sd": 0.026042343093577638,
+    "full_minus_np_zero_np_stratum_r2_mean": 0.0012896193541002503,
+    "full_minus_ma_zero_ma_stratum_r2_mean": 0.0005617059827769388,
+    "uncalibrated_matched_np_exclusive": {
+      "pairs": 371,
+      "wt_minus_unc31_observed_mean_auc": -0.056280450055329515,
+      "wt_minus_unc31_predicted_mean_auc": 1.6485554896636473e-08,
+      "delta_kernel_r": -0.015559178730671938
+    },
+    "limitation": "Replay on the same mutant cohort, not independent validation. The calibration CV does not have a matched-fold zero-shot comparator; the uncalibrated WT-minus-mutant kernel contrast is a separate estimand."
+  }
+}
