@@ -951,7 +951,7 @@ The three blocks pair intact training seeds 42/43/44 with disjoint graphs 7/8/9,
 
 Score each locked checkpoint both without adaptation and with causal `ttt_d`, using identical target-level RNG seeds, eight draws per target, and the intact scoring mask. Adapt only on completed prior trials from the same recording (up to 12); use Tier 1, 12 steps, learning rate 0.03, KL weight 3, and likelihood temperature 0.08. Keep the same H/off switches in both scoring modes.
 
-**Release rule, fixed before scoring:** In both modes, mean intact 1-hop R² must be positive, the mean paired intact-minus-shuffle difference must strictly exceed its paired SEM (`SD of the three differences / √3`), and every intact `evoked_stim_r2` must be positive. The mean topology difference after `ttt_d` must also be at least as large as the zero-shot difference, without rounding. This is a descriptive screen on one previously examined fold, not a significance or noninferiority test. Missing or invalid evidence does not pass the gate; folds 1–4 remain unrun until the complete Fold-0 gate passes.
+**Original joint release rule, fixed before scoring:** In both modes, mean intact 1-hop R² must be positive, the mean paired intact-minus-shuffle difference must strictly exceed its paired SEM (`SD of the three differences / √3`), and every intact `evoked_stim_r2` must be positive. The mean topology difference after `ttt_d` must also be at least as large as the zero-shot difference, without rounding. This is a descriptive screen on one previously examined fold, not a significance or noninferiority test. Missing or invalid evidence does not pass this joint gate.
 
 **Verified result: release gate not met.** The six validation-selected checkpoints (epoch 10 for intact seed 43, epoch 15 otherwise) were scored on the same 637 trials from 22 WT recordings. The 22 targets without causal history agreed between scoring modes; `ttt_d` adapted on the other 615.
 
@@ -960,7 +960,7 @@ Score each locked checkpoint both without adaptation and with causal `ttt_d`, us
 | Zero-shot | 0.04077 | 0.00567 | +0.03510 | 0.00086 | 0.01581 |
 | `ttt_d` | 0.03778 | 0.00443 | +0.03335 | 0.00184 | 0.02172 |
 
-Both modes clear the positive intact 1-hop, paired-SEM, and direct-stimulus guardrails. The paired topology gap nevertheless shrinks by 0.00175247 R² after `ttt_d`, failing the retention rule. Folds 1–4 were not launched. The matched comparison supports an intact-graph advantage on this fold; it neither isolates per-edge topology from degree or density differences nor establishes a population-level effect.
+Both modes clear the positive intact 1-hop, paired-SEM, and direct-stimulus guardrails. The paired topology gap nevertheless shrinks by 0.00175247 R² after `ttt_d`, failing the retention rule. Folds 1–4 were not launched under the joint protocol. The matched comparison supports an intact-graph advantage on this fold; it neither isolates per-edge topology from degree or density differences nor establishes a population-level effect. The subsequent zero-shot-only continuation is a separate decision (§6.8).
 
 The [verified evidence record](data/phase8a_fold0/phase8a_topology_evidence.json) preserves all six paired evaluations, the validation selections, the checksums of the original [Kaggle training](https://www.kaggle.com/code/robinlu2001/glowing-journey-phase-8a-topology-train) and [scoring](https://www.kaggle.com/code/robinlu2001/glowing-journey-phase-8a-topology-score) v1 archives, and the gate recomputation. The archives are retained under `glowing-journey_runs/kaggle/phase8a-topology/` outside the repository.
 
@@ -989,5 +989,17 @@ Scores are unweighted three-fold means. For the full model, the change in wired 
 
 The NP/MA overlap row describes only fold 1. Difference-curve R² was negative in the fold macro-average for every stratum, calibration state, and ablation. The small gain in forward prediction therefore does not demonstrate recovery of WT–mutant kernel differences or identification of an NP- or MA-specific genotype mechanism.
 
+This closes the genotype contrast for the current frozen architecture. The result bounds what this model and its observation calibration recover; it does not show that the genotype has no effect. Reopen the question only with explicit genotype-dependent dynamics, assessed against held-out matched contrasts.
+
 The [verified evidence record](data/phase8a_fold0/phase8a_unc31_matched_evidence.json) contains all fold scores, kernel summaries, support hashes, and input fingerprints. The [Kaggle v2](https://www.kaggle.com/code/robinlu2001/glowing-journey-phase-8a-unc31-matched) output `phase8a_topology_unc31.tgz` retains the per-pair contrasts and frame support under `glowing-journey_runs/kaggle/phase8a-topology/unc31/` outside the repository. Version 1 failed before scoring because its CLI did not initialize the connectome matrices; v2 corrected initialization without changing inputs or protocol.
+
+### 6.8 Zero-shot H/off: five-fold continuation
+
+After Fold 0, the project chose to extend H/off **without online adaptation**. Fold-0 zero-shot cleared its three guardrails (paired mean 1-hop R² difference 0.035103, 40.96 times its seed-paired SEM); the original joint gate remains failed. TTT is a separate direct-stimulus and background calibration module. No `ttt_c` or `ttt_d` is in the five-fold primary analysis.
+
+The [locked split plan](data/phase8a_zero_shot_cv_plan.json) preserves the archived Fold 0 byte for byte. The other 88 WT recordings were assigned by trial counts alone to four disjoint test folds, 22 recordings each, with separate recording-grouped validation inside each outer training pool. The five test folds cover all 110 recordings and 3184 trials once. For each new fold, retrain the same three intact/disjoint seed pairs on the pinned T4 image, retain the fixed epoch schedules and validation-only selection from §6.6, and score those six checkpoints only with the paired zero-shot RNG and intact mask.
+
+The primary summary is the unweighted mean of the four additional fold-specific intact-minus-disjoint 1-hop R² differences, with the all-five-fold mean reported separately because Fold 0 informed this decision. Report all fold and seed effects, direct-stimulus scores, and within-fold guardrails; no test outcome controls whether another fold runs. Seed SEM is descriptive, and overlapping training sets do not make the folds independent replicates.
+
+The strongest tested H/off arm in §6.5 still captures only 0.166× of observed 1-hop evoked dispersion and has a peak-latency MAE near 2.60 s. These are residual errors of the tested models, not architectural lower bounds. Candidate next experiments are synaptic delays or kinetics, or an amplitude-calibration term in the training loss. None is part of this continuation.
 
