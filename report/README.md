@@ -945,3 +945,26 @@ The factorial compares separately retrained arms. It does not isolate an acute s
 
 The [verified evidence record](data/phase8a_fold0/phase8a_factorial_evidence.json) contains all 12 scores, validation candidates, paired effects by seed, and checksums. The output of the [Kaggle notebook](https://www.kaggle.com/code/robinlu2001/glowing-journey-phase-8a-fold0-factorial) at version 1, `phase8a_factorial_results.tgz`, is retained outside the repository under `glowing-journey_runs/kaggle/phase8a-fold0-factorial/`; its SHA-256 matches the runtime log. The archive preserves the locked selections, per-arm `eval16.json` records, logs, and checkpoints.
 
+### 6.6 Matched H/off topology and online adaptation: Fold-0 protocol
+
+The three blocks pair intact training seeds 42/43/44 with disjoint graphs 7/8/9, respectively. Retrain both stages for all six runs using one trainer and Kaggle T4 image; do not reuse the mixed-platform checkpoints from §6.5. Stage 1 uses heterogeneous leak for a fixed 20 epochs. Stage 2 runs 15 epochs with direct pre-stimulus physiological updates off and the validation-only selection rule from §6.5. Verify zero overlap against the intact wired graph and lock all six checkpoints before test scoring. The null does not hold per-neuron degree or wired union size fixed.
+
+Score each locked checkpoint both without adaptation and with causal `ttt_d`, using identical target-level RNG seeds, eight draws per target, and the intact scoring mask. Adapt only on completed prior trials from the same recording (up to 12); use Tier 1, 12 steps, learning rate 0.03, KL weight 3, and likelihood temperature 0.08. Keep the same H/off switches in both scoring modes.
+
+**Release rule, fixed before scoring:** In both modes, mean intact 1-hop R² must be positive, the mean paired intact-minus-shuffle difference must strictly exceed its paired SEM (`SD of the three differences / √3`), and every intact `evoked_stim_r2` must be positive. The mean topology difference after `ttt_d` must also be at least as large as the zero-shot difference, without rounding. This is a descriptive screen on one previously examined fold, not a significance or noninferiority test. Missing or invalid evidence does not pass the gate; folds 1–4 remain unrun until the complete Fold-0 gate passes.
+
+**Verified result: release gate not met.** The six validation-selected checkpoints (epoch 10 for intact seed 43, epoch 15 otherwise) were scored on the same 637 trials from 22 WT recordings. The 22 targets without causal history agreed between scoring modes; `ttt_d` adapted on the other 615.
+
+| Mode | Mean intact 1-hop R² | Mean disjoint 1-hop R² | Paired mean Δ | Paired SEM | Min. intact stimulus R² |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Zero-shot | 0.04077 | 0.00567 | +0.03510 | 0.00086 | 0.01581 |
+| `ttt_d` | 0.03778 | 0.00443 | +0.03335 | 0.00184 | 0.02172 |
+
+Both modes clear the positive intact 1-hop, paired-SEM, and direct-stimulus guardrails. The paired topology gap nevertheless shrinks by 0.00175247 R² after `ttt_d`, failing the retention rule. Folds 1–4 were not launched. The matched comparison supports an intact-graph advantage on this fold; it neither isolates per-edge topology from degree or density differences nor establishes a population-level effect.
+
+The [verified evidence record](data/phase8a_fold0/phase8a_topology_evidence.json) preserves all six paired evaluations, the validation selections, the checksums of the original [Kaggle training](https://www.kaggle.com/code/robinlu2001/glowing-journey-phase-8a-topology-train) and [scoring](https://www.kaggle.com/code/robinlu2001/glowing-journey-phase-8a-topology-score) v1 archives, and the gate recomputation. The archives are retained under `glowing-journey_runs/kaggle/phase8a-topology/` outside the repository.
+
+### 6.7 Matched WT-to-`unc-31` validation
+
+The separate `unc-31` follow-up uses the same 527 trials from 15 recordings and the frozen split-NP/MA WT checkpoint, not the wired H/off observer. Reuse the three recording-grouped holdouts (175/178/174 trials). Score the same held-out trials and draws before and after train-only Tier-1 calibration, with full, NP-off, MA-off, and both-off readouts of each state. Use one uncalibrated WT Fold-0 reference throughout. For WT-minus-mutant kernels, match stimulus/response-neuron pairs with observed pre-stimulus baselines and support at every frame of the 16-frame window in both cohorts; report support separately by fold and stratum.
+

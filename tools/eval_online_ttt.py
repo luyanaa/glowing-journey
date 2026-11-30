@@ -730,8 +730,9 @@ def evaluate_online_ttt(
     eval_seed: int = 42,
     history_bins: Sequence[Tuple[int, int]] = ((0, 0), (1, 3), (4, 8), (9, 999)),
     zero_shot_batch_size: int = 64,
+    paired_zero_shot: bool = False,
 ) -> Dict:
-    """Run strictly causal prequential Online Bayesian TTT across unseen test worms."""
+    """Run causal prequential TTT; paired zero-shot uses the online per-target RNG stream."""
     if k_tier_schedule not in ("none", "t1_then_t2", "ttt_c_then_e", "ttt_c_then_d"):
         raise ValueError(
             f"Unsupported k_tier_schedule={k_tier_schedule!r}; expected 'none', 't1_then_t2', 'ttt_c_then_e', or 'ttt_c_then_d'."
@@ -757,7 +758,7 @@ def evaluate_online_ttt(
     adapt_logs: List[Dict[str, float]] = []
 
     try:
-        if int(ttt_steps) <= 0:
+        if int(ttt_steps) <= 0 and not paired_zero_shot:
             flat_trials: List[Tuple[int, int, int]] = []
             for rec_id, worm_indices in by_worm.items():
                 for target_pos, target_idx in enumerate(worm_indices):
@@ -806,7 +807,8 @@ def evaluate_online_ttt(
         else:
             for worm_pos, (rec_id, worm_indices) in enumerate(by_worm.items()):
                 for target_pos, target_idx in enumerate(worm_indices):
-                    restore_population_state(model, pop_snapshot)
+                    if ttt_steps > 0:
+                        restore_population_state(model, pop_snapshot)
                     hist_idx = select_causal_history_indices(
                         worm_indices,
                         target_pos=target_pos,
@@ -968,6 +970,7 @@ def evaluate_online_ttt(
         "drift_gate_mode": drift_gate_mode,
         "strict_disjoint_pre": bool(strict_disjoint_pre),
         "max_history": None if max_history is None else int(max_history),
+        "paired_zero_shot": bool(paired_zero_shot),
         "n_worms": int(len(by_worm)),
         "n_trials": int(y_true_arr.shape[0]),
         "n_adapted_trials": int(len(adapt_logs)),
@@ -1021,6 +1024,7 @@ def _load_checkpoint_model(
 ) -> vae.VAElegans:
     pyro.clear_param_store()
     snap = torch.load(ckpt_path, map_location=device, weights_only=False)
+    observer_config = snap.get("OBSERVER_CONFIG")
     ms = snap["MODEL_STATE"]
     ms_keys = set(ms.keys())
     per_neuron_stim_gain = args.per_neuron_stim_gain or any("guide.stim_gain_vec" in k for k in ms_keys)
@@ -1107,6 +1111,16 @@ def _load_checkpoint_model(
         shuffle_seed=shuffle_seed,
         shuffle_disjoint=bool(getattr(args, "shuffle_disjoint", False)),
     )
+    if observer_config is not None:
+        if not ssm_state_observer or observer_config["heterogeneous_leak_gauge"] != (leak_gauge == "zero_mean_log"):
+            raise ValueError("Saved observer configuration does not match the checkpoint model")
+        step.Neuron.conductance.clamp_unit_leak = observer_config["clamp_unit_leak"]
+        for layer_name in ("wicks", "general"):
+            layer = getattr(step.synapse, layer_name)
+            for attr in ("synapseInput", "synapseOutput", "synapseWeight"):
+                key = f"decoder.model.synapse.{layer_name}.{attr}"
+                if key not in ms or not torch.equal(ms[key].cpu(), getattr(layer, attr).cpu()):
+                    raise ValueError(f"Checkpoint graph differs from requested graph: {key}")
     rec = c302.RecurrentNematode(
         step,
         dt_obs=0.5,
@@ -1132,6 +1146,7 @@ def _load_checkpoint_model(
         ssm_min_decay=ssm_min_decay,
         worm_latent_dim=worm_dim_ckpt,
         num_worms=num_worms_ckpt,
+        ssm_prestim_physics=observer_config["ssm_prestim_physics"] if observer_config is not None else True,
     )
     model = vae.VAElegans(
         rec,
