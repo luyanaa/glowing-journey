@@ -2,11 +2,13 @@
 """Part 1: Zero-shot WT -> unc-31 evaluation and in-silico extrasynaptic knockout ablation."""
 
 import argparse
+import hashlib
 import json
+import math
 import os
 import sys
 import time
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 import pyro
@@ -26,6 +28,7 @@ from pyro_svi_c302 import (
     extract_and_expand_posterior_samples,
 )
 from tools.eval_online_ttt import (
+    _get_tier_anchor_specs,
     adapt_worm_posterior,
     restore_population_state,
     snapshot_population_state,
@@ -35,6 +38,34 @@ from tools.noise_ceiling import _compute_strata_masks, _split_half_ceiling
 from utils import RandiTrialDataset
 
 RUNS_BASE = "/Users/yanlu/Documents/glowing-journey_runs/phase25_decoupled_extrasyn_fold0_2026-11-25"
+
+PHASE8A_UNC31_REC_FOLDS = (
+    (1, 7, 13, 14, 16),
+    (5, 9, 12, 15, 17),
+    (2, 6, 8, 10, 11),
+)
+PHASE8A_UNC31_RECORDING_IDS = tuple(sorted(
+    recording_id
+    for fold_ids in PHASE8A_UNC31_REC_FOLDS
+    for recording_id in fold_ids
+))
+PHASE8A_ORIGINAL_CACHE_SHA256 = {
+    "randi_causal_pre40.npz": "0f5a3f72f86b9b18ef0bedac8a206c609af82dc35045c430862560f3a2e71359",
+    "randi_unc31_causal_pre40.npz": "94dda99dd8899bfd247135f2965f9c11cc1faf4c0330dcf8e0b446d6634f7737",
+}
+MATCHED_ABLATIONS = {
+    "full": (False, False),
+    "np_zero": (True, False),
+    "ma_zero": (False, True),
+    "both_zero": (True, True),
+}
+MATCHED_KERNEL_STRATA = (
+    "all_downstream",
+    "wired_hop1",
+    "np_exclusive",
+    "ma_exclusive",
+    "np_ma_overlap",
+)
 
 
 def _build_ckpt_model(
@@ -575,15 +606,751 @@ def evaluate_unc31_tier1_calib_cv(
     }
 
 
+def _sha256_file(path: str) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as stream:
+        for block in iter(lambda: stream.read(4 * 1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _sha256_json(value: object) -> str:
+    encoded = json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _strict_json_value(value):
+    if isinstance(value, dict):
+        return {str(key): _strict_json_value(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_strict_json_value(item) for item in value]
+    if isinstance(value, np.ndarray):
+        return _strict_json_value(value.tolist())
+    if isinstance(value, (np.integer,)):
+        return int(value)
+    if isinstance(value, (np.floating, float)):
+        number = float(value)
+        return number if math.isfinite(number) else None
+    if isinstance(value, (np.bool_, bool)):
+        return bool(value)
+    if torch.is_tensor(value):
+        return _strict_json_value(value.detach().cpu().tolist())
+    return value
+
+
+def _trial_partition_descriptor(
+    ds: RandiTrialDataset, indices: Sequence[int]
+) -> Dict[str, object]:
+    ordered = [int(index) for index in indices]
+    rec_counts: Dict[int, int] = {}
+    identities = []
+    for index in ordered:
+        meta = ds.meta[index]
+        rec_id = int(meta["rec_id"])
+        rec_counts[rec_id] = rec_counts.get(rec_id, 0) + 1
+        stim = ds.stim_inputs[index].detach().cpu().numpy()
+        stim_signature = np.flatnonzero(np.abs(stim).sum(axis=0) > 0).astype(int).tolist()
+        identities.append({
+            "trial_index": index,
+            "rec_id": rec_id,
+            "event_idx": int(meta.get("event_idx", -1)),
+            "stim_vol": int(meta.get("stim_vol", -1)),
+            "stim_neuron_idx": int(meta.get("stim_neuron_idx", -1)),
+            "stim_neuron": str(meta.get("stim_neuron", "")),
+            "stim_signature": stim_signature,
+        })
+    return {
+        "n_trials": len(ordered),
+        "n_recordings": len(rec_counts),
+        "rec_ids": sorted(rec_counts),
+        "recording_trial_counts": {
+            str(rec_id): rec_counts[rec_id] for rec_id in sorted(rec_counts)
+        },
+        "trial_indices_sha256": _sha256_json(ordered),
+        "trial_identity_sha256": _sha256_json(identities),
+    }
+
+
+def _manifest_expected_sha256(manifest: dict, filename: str) -> str:
+    files = manifest.get("files")
+    if not isinstance(files, dict) or filename not in files:
+        raise ValueError(f"phase8a input_manifest.json omits {filename!r}")
+    entry = files[filename]
+    expected = entry.get("sha256") if isinstance(entry, dict) else entry
+    if not isinstance(expected, str) or len(expected) != 64:
+        raise ValueError(f"phase8a input_manifest.json has an invalid SHA256 for {filename!r}")
+    return expected.lower()
+
+
+def validate_unc31_matched_cv_inputs(
+    wt_cache: str,
+    unc31_cache: str,
+    split_file: str,
+    split_checkpoint: str,
+    phase8a_controls_dir: Optional[str],
+    wt_split: dict,
+    ds_wt: RandiTrialDataset,
+    ds_u31: RandiTrialDataset,
+    connectome_file: str,
+) -> Dict[str, object]:
+    """Fail closed unless inputs match the pinned Phase 8A cohort and control manifest."""
+    controls_dir = phase8a_controls_dir or os.path.dirname(os.path.abspath(split_checkpoint))
+    manifest_path = os.path.join(controls_dir, "input_manifest.json")
+    with open(manifest_path, encoding="utf-8") as stream:
+        manifest = json.load(stream)
+    if not isinstance(manifest, dict):
+        raise ValueError("phase8a input_manifest.json must contain a JSON object")
+
+    cache_inputs = {
+        "wt_cache": (wt_cache, "randi_causal_pre40.npz"),
+        "unc31_cache": (unc31_cache, "randi_unc31_causal_pre40.npz"),
+    }
+    input_hashes: Dict[str, object] = {}
+    for label, (path, expected_name) in cache_inputs.items():
+        if os.path.basename(path) != expected_name:
+            raise ValueError(
+                f"matched CV requires the pinned {expected_name} input, got {path!r}"
+            )
+        actual = _sha256_file(path)
+        expected = PHASE8A_ORIGINAL_CACHE_SHA256[expected_name]
+        if actual != expected:
+            raise ValueError(
+                f"{label} SHA256 mismatch: expected {expected}, got {actual}"
+            )
+        input_hashes[label] = {"path": os.path.abspath(path), "sha256": actual}
+
+    control_files = {
+        "split_file": (split_file, "fold_0.json"),
+        "split_checkpoint": (split_checkpoint, "unc31_checkpoint.pt"),
+    }
+    for label, (path, manifest_name) in control_files.items():
+        expected = _manifest_expected_sha256(manifest, manifest_name)
+        actual = _sha256_file(path)
+        if actual.lower() != expected:
+            raise ValueError(
+                f"{label} SHA256 mismatch with input_manifest.json: "
+                f"expected {expected}, got {actual}"
+            )
+        input_hashes[label] = {
+            "path": os.path.abspath(path),
+            "sha256": actual,
+            "manifest_key": manifest_name,
+        }
+    input_hashes["input_manifest"] = {
+        "path": os.path.abspath(manifest_path),
+        "sha256": _sha256_file(manifest_path),
+    }
+    input_hashes["connectome"] = {
+        "path": os.path.abspath(connectome_file),
+        "sha256": _sha256_file(connectome_file),
+    }
+
+    if not isinstance(wt_split, dict) or set(wt_split) != {"train", "val", "test"}:
+        raise ValueError("locked WT Fold-0 split must contain exactly train, val, and test")
+    wt_groups = [int(meta["rec_id"]) for meta in ds_wt.meta]
+    seen = set()
+    rec_membership = {}
+    partitions = {}
+    for name in ("train", "val", "test"):
+        raw_indices = wt_split[name]
+        if not isinstance(raw_indices, list) or any(type(i) is not int for i in raw_indices):
+            raise ValueError(f"locked WT Fold-0 {name} indices must be integer lists")
+        if len(raw_indices) != len(set(raw_indices)):
+            raise ValueError(f"locked WT Fold-0 {name} indices contain duplicates")
+        if any(i < 0 or i >= len(ds_wt) for i in raw_indices):
+            raise ValueError(f"locked WT Fold-0 {name} indices are out of range")
+        if seen.intersection(raw_indices):
+            raise ValueError("locked WT Fold-0 partitions overlap")
+        seen.update(raw_indices)
+        partitions[name] = raw_indices
+        recs = {wt_groups[i] for i in raw_indices}
+        rec_membership[name] = recs
+    if seen != set(range(len(ds_wt))):
+        raise ValueError("locked WT Fold-0 split does not cover the full WT cache")
+    for left, right in (("train", "val"), ("train", "test"), ("val", "test")):
+        overlap = rec_membership[left] & rec_membership[right]
+        if overlap:
+            raise ValueError(
+                f"locked WT Fold-0 split leaks recordings between {left} and {right}: "
+                f"{sorted(overlap)}"
+            )
+    wt_test_indices = partitions["test"]
+    if len(wt_test_indices) != 637:
+        raise ValueError(
+            f"locked WT Fold-0 test split must contain 637 trials, found {len(wt_test_indices)}"
+        )
+    actual_u31_recs = sorted({int(meta["rec_id"]) for meta in ds_u31.meta})
+    if len(ds_u31) != 527 or actual_u31_recs != list(PHASE8A_UNC31_RECORDING_IDS):
+        raise ValueError(
+            "unc-31 cohort mismatch: expected the pinned 15 recordings/527 trials "
+            f"{list(PHASE8A_UNC31_RECORDING_IDS)}, found "
+            f"{len(actual_u31_recs)} recordings/{len(ds_u31)} trials with ids {actual_u31_recs}"
+        )
+    u31_descriptor = _trial_partition_descriptor(ds_u31, range(len(ds_u31)))
+    return {
+        "sha256": input_hashes,
+        "checkpoint_origin": "controls/unc31_checkpoint.pt from pinned source p7_exp3_prior_equal/fold0/intact_seed42/vae_epoch_15.pt",
+        "wt_fold0_test": _trial_partition_descriptor(ds_wt, wt_test_indices),
+        "wt_fold0_test_n_trials": len(wt_test_indices),
+        "wt_fold0_test_rec_ids": sorted(rec_membership["test"]),
+        "unc31_cohort": {
+            "n_recordings": len(actual_u31_recs),
+            "n_trials": len(ds_u31),
+            "rec_ids": actual_u31_recs,
+            "recording_trial_counts": u31_descriptor["recording_trial_counts"],
+            "trial_indices_sha256": u31_descriptor["trial_indices_sha256"],
+            "trial_identity_sha256": u31_descriptor["trial_identity_sha256"],
+        },
+    }
+
+
+def _changed_model_state_keys(before: dict, model: vae.VAElegans) -> List[str]:
+    after = model.state_dict()
+    changed = [
+        name for name, value in before.items()
+        if name not in after or not torch.equal(value, after[name])
+    ]
+    changed.extend(sorted(set(after) - set(before)))
+    return changed
+
+
+def _matched_cv_summary(folds: Sequence[dict]) -> Dict[str, object]:
+    metric_names = (
+        "delta_k_r",
+        "delta_k_r2",
+        "delta_k_rmse",
+        "delta_auc_true_mean",
+        "delta_auc_pred_mean",
+        "delta_auc_r",
+        "delta_auc_mae",
+    )
+    out: Dict[str, object] = {}
+    for state_name in ("zero_shot", "tier1_calibrated"):
+        state_summary = {}
+        for ablation_name in MATCHED_ABLATIONS:
+            ablation_summary = {}
+            for stratum in MATCHED_KERNEL_STRATA:
+                fold_metrics = [
+                    fold[state_name]["wt_minus_mutant_kernel"][ablation_name][stratum]
+                    for fold in folds
+                ]
+                supported = [
+                    metrics for metrics in fold_metrics
+                    if int(metrics["n_matched_pairs"]) > 0
+                ]
+                means = {}
+                stds = {}
+                for metric in metric_names:
+                    values = [
+                        float(metrics[metric])
+                        for metrics in supported
+                        if metrics.get(metric) is not None
+                        and math.isfinite(float(metrics[metric]))
+                    ]
+                    means[metric] = float(np.mean(values)) if values else None
+                    stds[metric] = (
+                        float(np.std(values, ddof=1)) if len(values) > 1
+                        else (0.0 if values else None)
+                    )
+                ablation_summary[stratum] = {
+                    "n_folds": len(folds),
+                    "n_supported_folds": len(supported),
+                    "n_matched_pairs_total": int(sum(
+                        int(metrics["n_matched_pairs"]) for metrics in fold_metrics
+                    )),
+                    "n_points_total": int(sum(
+                        int(metrics["n_points"]) for metrics in fold_metrics
+                    )),
+                    "fold_macro_mean": means,
+                    "fold_macro_std": stds,
+                }
+            state_summary[ablation_name] = ablation_summary
+        out[state_name] = state_summary
+    return out
+
+
+def evaluate_unc31_matched_cv(
+    model: vae.VAElegans,
+    ds_u31: RandiTrialDataset,
+    ds_wt: RandiTrialDataset,
+    wt_test_indices: Sequence[int],
+    adjacency: np.ndarray,
+    np_adj: np.ndarray,
+    ma_adj: np.ndarray,
+    pre_vols: int = 40,
+    evoked_window_vols: int = 16,
+    num_samples: int = 8,
+    ttt_steps: int = 10,
+    ttt_lr: float = 0.03,
+    kl_weight: float = 1.0,
+    eval_seed: int = 42,
+    device: torch.device = torch.device("cpu"),
+    fold_rec_ids: Optional[Sequence[Sequence[int]]] = None,
+    production_claims: bool = False,
+) -> Dict[str, object]:
+    """Cross-fitted WT-reference comparisons on pinned unc-31 recording folds.
+
+    Set ``production_claims=False`` and provide explicit recording groups to
+    exercise the same algorithm on synthetic smoke data without labeling it as
+    Phase 8A evidence.
+    """
+    if production_claims:
+        expected_folds = [tuple(group) for group in PHASE8A_UNC31_REC_FOLDS]
+        if fold_rec_ids is not None and [tuple(group) for group in fold_rec_ids] != expected_folds:
+            raise ValueError("production matched CV requires the three frozen Phase 8A recording folds")
+        fold_ids = expected_folds
+        if (
+            len(ds_u31) != 527
+            or int(pre_vols) != 40
+            or int(evoked_window_vols) != 16
+            or int(ttt_steps) != 10
+        ):
+            raise ValueError(
+                "production matched CV requires 527 trials, pre_vols=40, "
+                "a 16-frame evoked window, and 10 calibration steps"
+            )
+        if len(wt_test_indices) != 637:
+            raise ValueError("production matched CV requires the locked WT Fold-0 test set of 637 trials")
+    else:
+        if fold_rec_ids is None or not fold_rec_ids:
+            raise ValueError("synthetic matched CV requires explicit recording fold memberships")
+        fold_ids = [tuple(int(rec_id) for rec_id in group) for group in fold_rec_ids]
+
+    groups = np.asarray([int(meta["rec_id"]) for meta in ds_u31.meta], dtype=np.int64)
+    actual_rec_ids = set(groups.tolist())
+    flattened = [recording_id for group in fold_ids for recording_id in group]
+    if any(not group for group in fold_ids):
+        raise ValueError("matched CV recording folds must be non-empty")
+    if len(flattened) != len(set(flattened)):
+        raise ValueError("matched CV recording folds overlap")
+    if set(flattened) != actual_rec_ids:
+        raise ValueError(
+            "matched CV fold memberships do not exactly cover the unc-31 recordings: "
+            f"folds={sorted(flattened)}, data={sorted(actual_rec_ids)}"
+        )
+    if production_claims and (
+        len(fold_ids) != 3
+        or tuple(sorted(actual_rec_ids)) != PHASE8A_UNC31_RECORDING_IDS
+    ):
+        raise ValueError("production matched CV must contain all three fixed folds and all 15 recordings")
+    if not ds_u31.meta or len(ds_u31.meta) != len(ds_u31):
+        raise ValueError("unc-31 trial metadata does not align with dataset rows")
+    if not ds_wt.meta or len(ds_wt.meta) != len(ds_wt):
+        raise ValueError("WT trial metadata does not align with dataset rows")
+    wt_test_idx = [int(index) for index in wt_test_indices]
+    if not wt_test_idx or len(wt_test_idx) != len(set(wt_test_idx)):
+        raise ValueError("WT Fold-0 test indices must be non-empty and unique")
+    if any(index < 0 or index >= len(ds_wt) for index in wt_test_idx):
+        raise ValueError("WT Fold-0 test index is outside the WT cache")
+
+    wt_loader = DataLoader(
+        Subset(ds_wt, wt_test_idx),
+        batch_size=len(wt_test_idx),
+        shuffle=False,
+    )
+    pop_snapshot = snapshot_population_state(model)
+    original_requires_grad = {
+        name: parameter.requires_grad for name, parameter in model.named_parameters()
+    }
+    state_param_names = {
+        id(parameter): name for name, parameter in model.named_parameters()
+    }
+    tier1_specs = _get_tier_anchor_specs(
+        model, tier="tier1", adapt_obs_sigma=True, ttt_mode="auto"
+    )
+    tier1_attrs = {name for name, _, _ in tier1_specs}
+    required_tier1 = {"gcamp_gain_loc", "gcamp_offset_loc", "obs_sigma_loc"}
+    if not required_tier1.issubset(tier1_attrs) or not (
+        {"stim_gain_loc", "stim_gain_vec_loc"} & tier1_attrs
+    ):
+        raise RuntimeError(
+            "checkpoint does not expose the expected Tier-1 gain/offset/stim/sigma parameters"
+        )
+    allowed_tier1_params = {
+        state_param_names[id(parameter)]
+        for _, parameter, _ in tier1_specs
+        if id(parameter) in state_param_names
+    }
+    if len(allowed_tier1_params) != len(tier1_specs):
+        raise RuntimeError("Tier-1 calibration parameters are not all registered model parameters")
+
+    def _restore_base_state() -> None:
+        restore_population_state(model, pop_snapshot)
+        for name, parameter in model.named_parameters():
+            if name in original_requires_grad:
+                parameter.requires_grad_(original_requires_grad[name])
+        model.eval()
+
+    def _evaluate_ablation_state(
+        loader: DataLoader,
+        seed: int,
+    ) -> Tuple[Dict[str, object], Dict[str, object]]:
+        variant_metrics = {}
+        variant_arrays = {}
+        for variant, (zero_np, zero_ma) in MATCHED_ABLATIONS.items():
+            metrics, arrays = _eval_split_knockout_rollout(
+                model,
+                loader,
+                adjacency,
+                np_adj,
+                ma_adj,
+                pre_vols,
+                num_samples=num_samples,
+                eval_seed=seed,
+                zero_np=zero_np,
+                zero_ma=zero_ma,
+                device=device,
+                return_arrays=True,
+            )
+            variant_metrics[variant] = metrics
+            variant_arrays[variant] = arrays
+        return variant_metrics, variant_arrays
+
+    def _kernel_contrasts(
+        wt_arrays: Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray],
+        variant_arrays: Dict[str, Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]],
+    ) -> Dict[str, object]:
+        return {
+            variant: compute_matched_kernel_difference(
+                wt_arrays[0], wt_arrays[1], wt_arrays[2], wt_arrays[3],
+                arrays[0], arrays[1], arrays[2], arrays[3],
+                adjacency=adjacency,
+                np_adjacency=np_adj,
+                ma_adjacency=ma_adj,
+                pre_vols=pre_vols,
+                dt_obs=float(getattr(model.decoder, "dt_obs", 0.5)),
+                evoked_window_vols=evoked_window_vols,
+                min_trials=2,
+                min_common_steps=4,
+                require_full_window=True,
+            )
+            for variant, arrays in variant_arrays.items()
+        }
+
+    try:
+        _restore_base_state()
+        wt_metrics, wt_arrays = _eval_split_knockout_rollout(
+            model,
+            wt_loader,
+            adjacency,
+            np_adj,
+            ma_adj,
+            pre_vols,
+            num_samples=num_samples,
+            eval_seed=eval_seed,
+            device=device,
+            return_arrays=True,
+        )
+        wt_reference = {
+            "evaluation_count": 1,
+            "evaluation_seed": int(eval_seed),
+            "batch_size": len(wt_test_idx),
+            "n_batches": 1,
+            "heldout_trials": _trial_partition_descriptor(ds_wt, wt_test_idx),
+            "metrics": wt_metrics,
+            "reused_for_every_fold_state_and_ablation": True,
+        }
+        folds_out = []
+        for fold_index, recording_ids in enumerate(fold_ids):
+            heldout_idx = np.flatnonzero(np.isin(groups, np.asarray(recording_ids, dtype=np.int64)))
+            train_idx = np.flatnonzero(~np.isin(groups, np.asarray(recording_ids, dtype=np.int64)))
+            if not heldout_idx.size or not train_idx.size:
+                raise ValueError(f"matched CV fold {fold_index} has an empty train or held-out partition")
+            if set(groups[heldout_idx]).intersection(set(groups[train_idx])):
+                raise RuntimeError(f"matched CV fold {fold_index} has recording leakage")
+            heldout_set = set(heldout_idx.tolist())
+            train_set = set(train_idx.tolist())
+            if heldout_set.intersection(train_set) or heldout_set.union(train_set) != set(range(len(ds_u31))):
+                raise RuntimeError(f"matched CV fold {fold_index} does not partition all unc-31 trial rows")
+
+            loader_heldout = DataLoader(
+                Subset(ds_u31, heldout_idx.tolist()),
+                batch_size=len(heldout_idx),
+                shuffle=False,
+            )
+            fold_seed = int(eval_seed)
+            calibration_seed = int(eval_seed) + fold_index
+            _restore_base_state()
+            zero_metrics, zero_arrays = _evaluate_ablation_state(loader_heldout, fold_seed)
+            zero_contrasts = _kernel_contrasts(wt_arrays, zero_arrays)
+
+            _restore_base_state()
+            calibration_before = {
+                name: value.detach().clone()
+                for name, value in model.state_dict().items()
+            }
+            train_rows = train_idx.tolist()
+            calib_log = adapt_worm_posterior(
+                model,
+                stim_hist=ds_u31.stim_inputs[train_rows].to(device),
+                y_hist=ds_u31.y[train_rows].to(device),
+                mask_hist=ds_u31.obs_mask[train_rows].to(device),
+                noise_hist=ds_u31.noise_scale[train_rows].to(device),
+                tier="tier1",
+                ttt_mode="auto",
+                ttt_steps=ttt_steps,
+                ttt_lr=ttt_lr,
+                kl_weight=kl_weight,
+                adapt_obs_sigma=True,
+                pre_vols=pre_vols,
+                seed=calibration_seed,
+            )
+            changed_params = _changed_model_state_keys(calibration_before, model)
+            unexpected_changes = sorted(set(changed_params) - allowed_tier1_params)
+            changed_requires_grad = sorted(
+                name for name, parameter in model.named_parameters()
+                if parameter.requires_grad != original_requires_grad.get(name, False)
+            )
+            if unexpected_changes:
+                raise RuntimeError(
+                    "Tier-1 calibration changed frozen model parameters: "
+                    f"{unexpected_changes}"
+                )
+            if changed_requires_grad:
+                raise RuntimeError(
+                    "Tier-1 calibration did not restore parameter trainability: "
+                    f"{changed_requires_grad}"
+                )
+            calibrated_metrics, calibrated_arrays = _evaluate_ablation_state(
+                loader_heldout, fold_seed
+            )
+            calibrated_contrasts = _kernel_contrasts(wt_arrays, calibrated_arrays)
+
+            folds_out.append({
+                "fold": int(fold_index),
+                "heldout_recordings": list(recording_ids),
+                "training_recordings": sorted(set(groups[train_idx].tolist())),
+                "heldout_trials": _trial_partition_descriptor(ds_u31, heldout_idx.tolist()),
+                "calibration_training_trials": _trial_partition_descriptor(ds_u31, train_rows),
+                "calibration_heldout_rows_excluded": True,
+                "eval_seed": fold_seed,
+                "calibration_seed": calibration_seed,
+                "batch_size": int(len(heldout_idx)),
+                "n_batches": 1,
+                "zero_shot": {
+                    "ablation_metrics": zero_metrics,
+                    "wt_minus_mutant_kernel": zero_contrasts,
+                },
+                "tier1_calibrated": {
+                    "calibration": {
+                        "tier": "tier1",
+                        "ttt_mode": "auto",
+                        "ttt_steps": int(ttt_steps),
+                        "adapt_obs_sigma": True,
+                        "parameter_attributes_allowed": sorted(tier1_attrs),
+                        "parameter_state_keys_allowed": sorted(allowed_tier1_params),
+                        "changed_parameter_state_keys": sorted(changed_params),
+                        "all_other_parameters_unchanged": not bool(unexpected_changes),
+                        "parameter_trainability_unchanged": not bool(changed_requires_grad),
+                        "log": calib_log,
+                    },
+                    "ablation_metrics": calibrated_metrics,
+                    "wt_minus_mutant_kernel": calibrated_contrasts,
+                },
+            })
+            _restore_base_state()
+    finally:
+        _restore_base_state()
+
+    if production_claims and len(folds_out) != 3:
+        raise RuntimeError(f"production matched CV must complete all three folds, got {len(folds_out)}")
+    return {
+        "claim_scope": "phase8a_production" if production_claims else "synthetic_smoke_only",
+        "production_claim": bool(production_claims),
+        "n_folds": len(folds_out),
+        "ttt_steps": int(ttt_steps),
+        "pre_vols": int(pre_vols),
+        "num_samples": int(num_samples),
+        "evoked_window_vols": int(evoked_window_vols),
+        "ablation_conditions": list(MATCHED_ABLATIONS),
+        "states": ["zero_shot", "tier1_calibrated"],
+        "wt_reference": wt_reference,
+        "folds": folds_out,
+        "summary": _matched_cv_summary(folds_out),
+    }
+
+
+def _validate_matched_cv_configuration(args) -> None:
+    if args.split_checkpoint is None:
+        raise ValueError("--unc31-matched-cv requires --split-checkpoint")
+    if (
+        int(args.calib_folds) != 3
+        or int(args.calib_steps) != 10
+        or int(args.substeps) != 4
+        or int(args.pre_vols) != 40
+        or int(args.num_samples) != 8
+        or not args.evoked_syn_priors
+        or not math.isclose(float(args.tau_np_prior), 1.0)
+        or not math.isclose(float(args.tau_ma_prior), 1.0)
+        or not math.isclose(float(args.tau_mod_prior_std), 0.5)
+    ):
+        raise ValueError(
+            "production matched CV is locked to 3 folds, 10 Tier-1 steps, substeps=4, "
+            "pre_vols=40, num_samples=8, evoked-syn priors, tau_np/tau_ma=1.0, "
+            "and tau_mod_prior_std=0.5"
+        )
+
+
+def _validate_split_extrasyn_model(model: vae.VAElegans) -> None:
+    synapse = model.decoder.model.synapse
+    required = ("extrasyn_np_gain", "extrasyn_ma_gain", "NP_SRC", "MA_SRC")
+    missing = [name for name in required if not hasattr(synapse, name)]
+    if missing:
+        raise RuntimeError(
+            f"matched CV checkpoint is not a split NP/MA extrasynaptic model: missing {missing}"
+        )
+    if len(synapse.NP_SRC) == 0 or len(synapse.MA_SRC) == 0:
+        raise RuntimeError("matched CV checkpoint must contain both NP and MA edges")
+
+
+def _matched_cv_execution_info(device: torch.device) -> Dict[str, object]:
+    cuda_name = (
+        torch.cuda.get_device_name(device)
+        if device.type == "cuda" and torch.cuda.is_available()
+        else None
+    )
+    return {
+        "python": sys.version.split()[0],
+        "torch": str(torch.__version__),
+        "numpy": str(np.__version__),
+        "device": str(device),
+        "cuda_device_name": cuda_name,
+    }
+
+
+def _write_strict_json(path: str, payload: dict) -> None:
+    safe_payload = _strict_json_value(payload)
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as stream:
+        json.dump(safe_payload, stream, indent=2, allow_nan=False)
+        stream.write("\n")
+
+
+def run_unc31_matched_cv(
+    args,
+    ds_wt: RandiTrialDataset,
+    ds_u31: RandiTrialDataset,
+    wt_split: dict,
+    adjacency: np.ndarray,
+    np_adj: np.ndarray,
+    ma_adj: np.ndarray,
+    device: torch.device,
+) -> Dict[str, object]:
+    _validate_matched_cv_configuration(args)
+    if device.type != "cuda" or "t4" not in torch.cuda.get_device_name(device).lower():
+        raise RuntimeError("production matched CV must run on the pinned Kaggle NVIDIA T4 image")
+    connectome_file = os.path.join(REPO, "data/CElegansNeuronTables.xls")
+    input_report = validate_unc31_matched_cv_inputs(
+        args.wt_cache,
+        args.unc31_cache,
+        args.split_file,
+        args.split_checkpoint,
+        args.phase8a_controls_dir,
+        wt_split,
+        ds_wt,
+        ds_u31,
+        connectome_file,
+    )
+    model = _build_ckpt_model(
+        args.split_checkpoint,
+        substeps=args.substeps,
+        use_prestim=None,
+        use_extrasyn=True,
+        shuffle_seed=None,
+        device=device,
+        pre_vols=args.pre_vols,
+        evoked_syn_priors=args.evoked_syn_priors,
+        tau_np_prior=args.tau_np_prior,
+        tau_ma_prior=args.tau_ma_prior,
+        tau_mod_prior_std=args.tau_mod_prior_std,
+    )
+    _validate_split_extrasyn_model(model)
+    result = evaluate_unc31_matched_cv(
+        model,
+        ds_u31,
+        ds_wt,
+        wt_split["test"],
+        adjacency,
+        np_adj,
+        ma_adj,
+        pre_vols=args.pre_vols,
+        num_samples=args.num_samples,
+        ttt_steps=args.calib_steps,
+        device=device,
+        fold_rec_ids=PHASE8A_UNC31_REC_FOLDS,
+        production_claims=True,
+    )
+    return {
+        "schema_version": 1,
+        "protocol": {
+            "unc31_recordings": list(PHASE8A_UNC31_RECORDING_IDS),
+            "unc31_trials": 527,
+            "unc31_fold_recordings": [list(group) for group in PHASE8A_UNC31_REC_FOLDS],
+            "wt_reference": "uncalibrated WT Fold-0 full NP+MA checkpoint evaluated once",
+            "wt_fold0_test_trials": 637,
+            "checkpoint_origin": "phase8a controls input_manifest.json: unc31_checkpoint.pt; pinned source p7_exp3_prior_equal/fold0/intact_seed42/vae_epoch_15.pt",
+            "model_configuration": {
+                "substeps": 4,
+                "pre_vols": 40,
+                "num_samples": 8,
+                "evoked_syn_priors": True,
+                "tau_np_prior": 1.0,
+                "tau_ma_prior": 1.0,
+                "tau_mod_prior_std": 0.5,
+                "ttt_lr": 0.03,
+                "kl_weight": 1.0,
+                "eval_seed": 42,
+            },
+            "calibration": {
+                "tier": "tier1",
+                "ttt_mode": "auto",
+                "steps": 10,
+                "allowed": ["stim_gain", "gcamp_gain", "gcamp_offset", "obs_sigma"],
+                "heldout_recordings_used": False,
+            },
+            "ablation_conditions": list(MATCHED_ABLATIONS),
+            "kernel": {
+                "require_full_window": True,
+                "evoked_window_vols": 16,
+                "observed_pre_baseline": True,
+                "unsupported_metrics": None,
+                "strata": list(MATCHED_KERNEL_STRATA),
+            },
+        },
+        "inputs": input_report,
+        "code_sha256": {
+            "eval_unc31_knockout.py": _sha256_file(__file__),
+            "kernel_metrics.py": _sha256_file(os.path.join(REPO, "tools/kernel_metrics.py")),
+        },
+        "execution": _matched_cv_execution_info(device),
+        "matched_cv": result,
+    }
+
+
+def _write_matched_cv_result(path: str, result: dict) -> None:
+    _write_strict_json(path, result)
+    print(f"Saved {path}", flush=True)
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--unc31-cache", default="/tmp/randi_unc31_causal.npz")
     p.add_argument("--wt-cache", default="/tmp/randi_causal.npz")
     p.add_argument("--split-file", default=f"{RUNS_BASE}/p15_5f_s1/fold_0.json")
-    p.add_argument("--out", default=os.path.join(REPO, "report/data/phase4_unc31_knockout_eval.json"))
+    p.add_argument("--out", default=None)
     p.add_argument("--split-checkpoint", default=None, help="Run NP/MA double dissociation on one split-extrasynaptic checkpoint")
     p.add_argument("--unc31-tier1-calib", action="store_true",
-                   help="Also run GroupKFold Tier-1 observation calibration on unc-31 with WT connectome frozen")
+                   help="Also run the historical GroupKFold Tier-1 observation calibration on unc-31")
+    p.add_argument(
+        "--unc31-matched-cv",
+        action="store_true",
+        help="Run strict grouped Phase 8A WT-reference versus unc-31 cross-fitted validation",
+    )
+    p.add_argument(
+        "--phase8a-controls-dir",
+        default=None,
+        help="Directory containing the pinned input_manifest.json (defaults to checkpoint directory)",
+    )
     p.add_argument("--calib-folds", default=3, type=int)
     p.add_argument("--calib-steps", default=10, type=int)
     p.add_argument("--substeps", default=4, type=int)
@@ -594,21 +1361,33 @@ def main():
     p.add_argument("--tau-ma-prior", default=1.0, type=float)
     p.add_argument("--tau-mod-prior-std", default=0.5, type=float)
     args = p.parse_args()
+    if args.out is None:
+        default_name = (
+            "phase8a_unc31_matched_cv.json"
+            if args.unc31_matched_cv
+            else "phase4_unc31_knockout_eval.json"
+        )
+        args.out = os.path.join(REPO, "report/data", default_name)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     ds_u31 = RandiTrialDataset.load(args.unc31_cache)
     ds_wt = RandiTrialDataset.load(args.wt_cache)
     with open(args.split_file) as fh:
         wt_split = json.load(fh)
+    intact = c302.readConnectome(os.path.join(REPO, "data/CElegansNeuronTables.xls"))
+    synapse, n_neurons = intact.synapse, intact.neuronSize
+    adj = synapse.adjacency_matrix(n_neurons)
+    np_adj = synapse.np_adjacency_matrix(n_neurons)
+    ma_adj = synapse.ma_adjacency_matrix(n_neurons)
+    if args.unc31_matched_cv:
+        out = run_unc31_matched_cv(
+            args, ds_wt, ds_u31, wt_split, adj, np_adj, ma_adj, device
+        )
+        _write_matched_cv_result(args.out, out)
+        return
     wt_test_idx = [int(i) for i in wt_split["test"]]
-
     loader_u31 = DataLoader(ds_u31, batch_size=len(ds_u31), shuffle=False)
     loader_wt = DataLoader(Subset(ds_wt, wt_test_idx), batch_size=len(wt_test_idx), shuffle=False)
-
-    intact = c302.readConnectome(os.path.join(REPO, "data/CElegansNeuronTables.xls"))
-    adj = intact.synapse.adjacency_matrix(intact.neuronSize)
-    np_adj = intact.synapse.np_adjacency_matrix(intact.neuronSize)
-    ma_adj = intact.synapse.ma_adjacency_matrix(intact.neuronSize)
     extra_adj = intact.synapse.extrasynaptic_adjacency_matrix(intact.neuronSize)
 
     if args.split_checkpoint is not None:

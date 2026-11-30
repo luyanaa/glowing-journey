@@ -966,5 +966,28 @@ The [verified evidence record](data/phase8a_fold0/phase8a_topology_evidence.json
 
 ### 6.7 Matched WT-to-`unc-31` validation
 
-The separate `unc-31` follow-up uses the same 527 trials from 15 recordings and the frozen split-NP/MA WT checkpoint, not the wired H/off observer. Reuse the three recording-grouped holdouts (175/178/174 trials). Score the same held-out trials and draws before and after train-only Tier-1 calibration, with full, NP-off, MA-off, and both-off readouts of each state. Use one uncalibrated WT Fold-0 reference throughout. For WT-minus-mutant kernels, match stimulus/response-neuron pairs with observed pre-stimulus baselines and support at every frame of the 16-frame window in both cohorts; report support separately by fold and stratum.
+The separate `unc-31` follow-up used 527 trials from 15 recordings and the frozen WT split-NP/MA checkpoint, not the wired H/off observer. Each of the three recording-grouped folds held out 5 recordings (175/178/174 trials). Tier 1 calibrated on the remaining recordings for 10 steps; all other model parameters stayed frozen. Zero-shot and calibrated scoring reused the same held-out trials and draws. NP-off, MA-off, and both-off changed only the held-out mutant readout, without recalibration. Every kernel contrast used the same uncalibrated full-model WT Fold-0 reference (637 trials from 22 recordings).
+
+| Mutant readout | Wired 1-hop R², zero-shot → Tier 1 | NP-exclusive R², zero-shot → Tier 1 | MA-exclusive R², zero-shot → Tier 1 |
+| --- | ---: | ---: | ---: |
+| Full | 0.042358 → 0.043031 | 0.002876 → 0.002874 | −0.019578 → −0.019546 |
+| NP-off | 0.042560 → 0.043276 | 0.001766 → 0.001773 | −0.019668 → −0.019631 |
+| MA-off | 0.042197 → 0.042875 | 0.002821 → 0.002821 | −0.019990 → −0.019936 |
+| Both-off | 0.042239 → 0.042962 | 0.001571 → 0.001579 | −0.020211 → −0.020141 |
+
+Scores are unweighted three-fold means. For the full model, the change in wired 1-hop R² was +0.000714, −0.000436, and +0.001740 in folds 0–2. After Tier 1, NP-off reduced NP-exclusive R² by 0.00110 and MA-off reduced MA-exclusive R² by 0.00039 relative to full. MA-exclusive R² was negative throughout, and these ablations had little effect on wired 1-hop prediction.
+
+**Paired WT-minus-mutant kernels.** Match stimulus signatures and response neurons with observed pre-stimulus baselines and support in both cohorts at all 16 evoked frames. The counts and pair identities were verified against the pre-scoring mask audit and were identical across calibration and ablation conditions. AUC uses trapezoidal integration at 0.5 s per frame; ΔAUC is WT minus mutant. Each mean weights the supported folds equally.
+
+| Stratum | Matched pairs, F0 / F1 / F2 | Observed ΔAUC | Full zero-shot ΔAUC | Full Tier-1 ΔAUC | Full Tier-1 difference-curve R² |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| All downstream | 1686 / 1501 / 1801 | −0.01149 | +3.9e−8 | +0.000901 | −0.000398 |
+| Wired 1-hop | 193 / 146 / 153 | +0.06328 | +5.6e−8 | +0.004454 | −0.005740 |
+| NP-exclusive | 137 / 151 / 138 | −0.08707 | +1.7e−8 | +0.000426 | −0.004136 |
+| MA-exclusive | 21 / 13 / 27 | +0.11853 | +2.4e−8 | +0.000302 | −0.061142 |
+| NP/MA overlap | 0 / 5 / 0 | +0.22601 | +7.0e−10 | −0.000183 | −0.077290 |
+
+The NP/MA overlap row describes only fold 1. Difference-curve R² was negative in the fold macro-average for every stratum, calibration state, and ablation. The small gain in forward prediction therefore does not demonstrate recovery of WT–mutant kernel differences or identification of an NP- or MA-specific genotype mechanism.
+
+The [verified evidence record](data/phase8a_fold0/phase8a_unc31_matched_evidence.json) contains all fold scores, kernel summaries, support hashes, and input fingerprints. The [Kaggle v2](https://www.kaggle.com/code/robinlu2001/glowing-journey-phase-8a-unc31-matched) output `phase8a_topology_unc31.tgz` retains the per-pair contrasts and frame support under `glowing-journey_runs/kaggle/phase8a-topology/unc31/` outside the repository. Version 1 failed before scoring because its CLI did not initialize the connectome matrices; v2 corrected initialization without changing inputs or protocol.
 

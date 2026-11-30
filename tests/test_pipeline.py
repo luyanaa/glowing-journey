@@ -2322,6 +2322,15 @@ def test_online_ttt_tier_isolation_kl_anchor_and_worm_reset():
     )
     assert res_zero["n_adapted_trials"] == 0
 
+    paired_zero = evaluate_online_ttt(
+        vm, ds, test_indices=[0, 1, 2, 3], device=torch.device("cpu"),
+        adjacency=adj, tier="tier1", ttt_steps=0,
+        pre_vols=4, post_vols=8, num_samples=2, eval_seed=42, paired_zero_shot=True,
+    )
+    # No eligible history means no prediction change, even with stochastic draws.
+    assert paired_zero["learning_curve"]["k=0"] == res["learning_curve"]["k=0"]
+
+
     res_gated = evaluate_online_ttt(
         vm, ds, test_indices=[0, 1, 2, 3], device=torch.device("cpu"),
         adjacency=adj, tier="tier2", ttt_steps=3, ttt_lr=2e-2, kl_weight=1.0,
@@ -3378,6 +3387,30 @@ def test_eval_unc31_knockout_tier1_calib_cv_and_recording_counts():
     assert res["n_folds"] == 2
     assert "delta_np_r2_mean" in res["cv_summary"]
     assert torch.allclose(vm.guide.wicks_g_max_z, w_before)
+
+
+def test_unc31_matched_cli_rejects_non_protocol_steps(tmp_path, monkeypatch):
+    import sys
+
+    from tools.eval_unc31_knockout import main
+
+    trial = torch.zeros(1, 1, 1)
+    cache = tmp_path / "trials.npz"
+    RandiTrialDataset(trial, trial, torch.ones_like(trial, dtype=torch.bool),
+                      torch.ones(1, 1), torch.tensor([0.5]), [{"rec_id": 1}]).save(str(cache))
+    split = tmp_path / "fold_0.json"
+    split.write_text('{"test": [0]}\n')
+    out = tmp_path / "matched_cv.json"
+    monkeypatch.setattr(sys, "argv", [
+        "eval_unc31_knockout.py", "--unc31-matched-cv", "--wt-cache", str(cache),
+        "--unc31-cache", str(cache), "--split-file", str(split),
+        "--split-checkpoint", str(tmp_path / "checkpoint.pt"), "--out", str(out),
+        "--pre-vols", "40", "--evoked-syn-priors", "--tau-np-prior", "1",
+        "--calib-steps", "9",
+    ])
+    with pytest.raises(ValueError, match="production matched CV is locked to 3 folds, 10 Tier-1 steps"):
+        main()
+    assert not out.exists()
 
 
 def test_skip_idle_prestim_rollout_equivalence():

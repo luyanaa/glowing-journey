@@ -1,5 +1,7 @@
 """Time-resolved stimulus-pair response kernel metrics K_ij(t)."""
 
+import hashlib
+import json
 from typing import Dict, List, Tuple
 import numpy as np
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
@@ -183,13 +185,28 @@ def compute_matched_kernel_difference(
     dt_obs: float = 0.5,
     min_trials: int = 2,
     min_common_steps: int = 4,
-) -> Dict[str, Dict[str, float]]:
-    """Compute matched pair-level kernel differences Delta K_ij(t) = K_WT(t) - K_mut(t).
+    require_full_window: bool = False,
+) -> Dict[str, Dict[str, object]]:
+    """Compute matched pair-level kernel contrasts, Delta K_ij(t) = K_WT(t) - K_mut(t).
 
     Matches identical (stim_signature, response_neuron) pairs present in both cohorts
     and stratifies across all_downstream, wired_hop1, np_exclusive, ma_exclusive, and
-    np_ma_overlap.
+    np_ma_overlap. ``require_full_window=True`` is a strict path: each matched pair
+    must have observed pre-baseline support and observation at every evoked frame.
     """
+    if require_full_window:
+        return _compute_matched_kernel_difference_full_window(
+            wt_true, wt_pred, wt_mask, wt_stim,
+            mut_true, mut_pred, mut_mask, mut_stim,
+            adjacency=adjacency,
+            np_adjacency=np_adjacency,
+            ma_adjacency=ma_adjacency,
+            pre_vols=pre_vols,
+            evoked_window_vols=evoked_window_vols,
+            dt_obs=dt_obs,
+            min_trials=min_trials,
+            min_common_steps=min_common_steps,
+        )
     t0 = int(pre_vols)
     t_end = min(int(wt_true.shape[1]), int(mut_true.shape[1]), t0 + int(evoked_window_vols))
     if t_end <= t0:
@@ -305,5 +322,278 @@ def compute_matched_kernel_difference(
             "delta_auc_pred_mean": float(np.mean(d_auc_p)),
             "delta_auc_r": _safe_pearson_r(np.asarray(d_auc_t), np.asarray(d_auc_p)),
         }
+    return res
+def _pearson_or_none(a: np.ndarray, b: np.ndarray) -> object:
+    """Return a correlation only when both vectors provide supported variation."""
+    a = np.asarray(a, dtype=np.float64).ravel()
+    b = np.asarray(b, dtype=np.float64).ravel()
+    if a.size < 2 or b.size < 2:
+        return None
+    da = a - a.mean()
+    db = b - b.mean()
+    denom = float(np.sqrt(np.sum(da * da) * np.sum(db * db)))
+    if denom <= 1e-12:
+        return None
+    return float(np.sum(da * db) / denom)
+
+
+def _r2_or_none(observed: np.ndarray, predicted: np.ndarray) -> object:
+    observed = np.asarray(observed, dtype=np.float64).ravel()
+    predicted = np.asarray(predicted, dtype=np.float64).ravel()
+    if observed.size < 2:
+        return None
+    ss_tot = float(np.sum((observed - observed.mean()) ** 2))
+    if ss_tot <= 1e-12:
+        return None
+    return float(1.0 - np.sum((observed - predicted) ** 2) / ss_tot)
+
+
+def _compute_matched_kernel_difference_full_window(
+    wt_true: np.ndarray,
+    wt_pred: np.ndarray,
+    wt_mask: np.ndarray,
+    wt_stim: np.ndarray,
+    mut_true: np.ndarray,
+    mut_pred: np.ndarray,
+    mut_mask: np.ndarray,
+    mut_stim: np.ndarray,
+    adjacency: np.ndarray,
+    np_adjacency: np.ndarray,
+    ma_adjacency: np.ndarray,
+    pre_vols: int,
+    evoked_window_vols: int,
+    dt_obs: float,
+    min_trials: int,
+    min_common_steps: int,
+) -> Dict[str, Dict[str, object]]:
+    """Strict matched contrasts on one complete, observed frame grid."""
+    wt_true = np.asarray(wt_true, dtype=np.float64)
+    wt_pred = np.asarray(wt_pred, dtype=np.float64)
+    wt_mask = np.asarray(wt_mask, dtype=bool)
+    wt_stim = np.asarray(wt_stim)
+    mut_true = np.asarray(mut_true, dtype=np.float64)
+    mut_pred = np.asarray(mut_pred, dtype=np.float64)
+    mut_mask = np.asarray(mut_mask, dtype=bool)
+    mut_stim = np.asarray(mut_stim)
+    arrays = (
+        (wt_true, wt_pred, wt_mask, wt_stim),
+        (mut_true, mut_pred, mut_mask, mut_stim),
+    )
+    for y_true, y_pred, mask, stim in arrays:
+        if y_true.ndim != 3 or y_pred.shape != y_true.shape or mask.shape != y_true.shape:
+            raise ValueError("strict matched-kernel inputs require aligned (trials, frames, neurons) arrays")
+        if stim.shape != y_true.shape:
+            raise ValueError("strict matched-kernel stimulus shape must match response arrays")
+        if np.any(~np.isfinite(y_true[mask])) or np.any(~np.isfinite(y_pred[mask])):
+            raise ValueError("strict matched-kernel observed entries must be finite")
+    if wt_true.shape[2] != mut_true.shape[2]:
+        raise ValueError("strict matched-kernel cohorts have different neuron counts")
+    t0 = int(pre_vols)
+    n_frames = int(evoked_window_vols)
+    t_end = t0 + n_frames
+    strata_names = (
+        "all_downstream",
+        "wired_hop1",
+        "np_exclusive",
+        "ma_exclusive",
+        "np_ma_overlap",
+    )
+
+    def _empty_support() -> Dict[str, object]:
+        return {
+            "n_matched_pairs": 0,
+            "n_points": 0,
+            "matched_pair_keys": [],
+            "matched_pair_keys_sha256": hashlib.sha256(b"[]").hexdigest(),
+            "paired_effects": [],
+            "matched_pair_support_sha256": hashlib.sha256(b"[]").hexdigest(),
+            "wt_n_trials_min": None,
+            "mut_n_trials_min": None,
+            "delta_k_r": None,
+            "delta_k_r2": None,
+            "delta_k_rmse": None,
+            "wt_auc_true_mean": None,
+            "mut_auc_true_mean": None,
+            "delta_auc_true_mean": None,
+            "delta_auc_pred_mean": None,
+            "delta_auc_r": None,
+            "delta_auc_mae": None,
+        }
+
+    res = {name: _empty_support() for name in strata_names}
+    if (
+        t0 <= 0
+        or n_frames < int(min_common_steps)
+        or wt_true.shape[1] < t_end
+        or mut_true.shape[1] < t_end
+    ):
+        return res
+
+    def _cohort_kernels(y_true, y_pred, mask, stim):
+        pre_mask = mask[:, :t0, :]
+        pre_count = pre_mask.sum(axis=1)
+        pre_sum = np.where(pre_mask, y_true[:, :t0, :], 0.0).sum(axis=1)
+        baseline = np.divide(
+            pre_sum,
+            pre_count,
+            out=np.zeros_like(pre_sum, dtype=np.float64),
+            where=pre_count > 0,
+        )
+        y_ev = y_true - baseline[:, None, :]
+        stim_target = np.abs(stim).sum(axis=1) > 0
+        groups: Dict[Tuple[int, ...], List[int]] = {}
+        for trial in range(stim.shape[0]):
+            signature = tuple(np.flatnonzero(stim_target[trial]).tolist())
+            if signature:
+                groups.setdefault(signature, []).append(trial)
+
+        kernels: Dict[
+            Tuple[Tuple[int, ...], int],
+            Tuple[np.ndarray, np.ndarray, int, np.ndarray],
+        ] = {}
+        for signature, trial_indices in groups.items():
+            if len(trial_indices) < int(min_trials):
+                continue
+            mask_group = mask[trial_indices, t0:t_end, :]
+            for neuron in range(y_true.shape[2]):
+                if neuron in signature:
+                    continue
+                baseline_ok = pre_count[trial_indices, neuron] > 0
+                valid_trials = mask_group[:, :, neuron].any(axis=1) & baseline_ok
+                if int(valid_trials.sum()) < int(min_trials):
+                    continue
+                response_mask = mask_group[:, :, neuron] & baseline_ok[:, None]
+                frame_counts = response_mask.sum(axis=0)
+                if frame_counts.size != n_frames or np.any(frame_counts == 0):
+                    continue
+                response_trials = int(valid_trials.sum())
+                true_values = y_ev[trial_indices, t0:t_end, neuron]
+                pred_values = y_pred[trial_indices, t0:t_end, neuron]
+                counts = frame_counts.astype(np.float64)
+                kernel_true = np.where(response_mask, true_values, 0.0).sum(axis=0) / counts
+                kernel_pred = np.where(response_mask, pred_values, 0.0).sum(axis=0) / counts
+                kernels[(signature, int(neuron))] = (
+                    kernel_true,
+                    kernel_pred,
+                    response_trials,
+                    frame_counts.astype(np.int64),
+                )
+        return kernels
+
+    wt_kernels = _cohort_kernels(wt_true, wt_pred, wt_mask, wt_stim)
+    mut_kernels = _cohort_kernels(mut_true, mut_pred, mut_mask, mut_stim)
+    matched_keys = sorted(set(wt_kernels) & set(mut_kernels))
+    n_neurons = wt_true.shape[2]
+    adj = np.asarray(adjacency, dtype=bool)
+    np_adj = (
+        np.asarray(np_adjacency, dtype=bool)
+        if np_adjacency is not None
+        else np.zeros((n_neurons, n_neurons), dtype=bool)
+    )
+    ma_adj = (
+        np.asarray(ma_adjacency, dtype=bool)
+        if ma_adjacency is not None
+        else np.zeros((n_neurons, n_neurons), dtype=bool)
+    )
+    if adj.shape != (n_neurons, n_neurons) or np_adj.shape != adj.shape or ma_adj.shape != adj.shape:
+        raise ValueError("strict matched-kernel adjacency shapes must match the neuron count")
+
+    strata: Dict[str, List[Tuple[Tuple[int, ...], int]]] = {
+        name: [] for name in strata_names
+    }
+    for key in matched_keys:
+        signature, neuron = key
+        sig_idx = list(signature)
+        is_wired = bool(adj[sig_idx, neuron].any())
+        is_np = bool(np_adj[sig_idx, neuron].any())
+        is_ma = bool(ma_adj[sig_idx, neuron].any())
+        strata["all_downstream"].append(key)
+        if is_wired:
+            strata["wired_hop1"].append(key)
+        if is_np and not is_ma and not is_wired:
+            strata["np_exclusive"].append(key)
+        elif is_ma and not is_np and not is_wired:
+            strata["ma_exclusive"].append(key)
+        elif is_np and is_ma and not is_wired:
+            strata["np_ma_overlap"].append(key)
+
+    for name, keys in strata.items():
+        observed_curves: List[np.ndarray] = []
+        predicted_curves: List[np.ndarray] = []
+        wt_aucs: List[float] = []
+        mut_aucs: List[float] = []
+        true_delta_aucs: List[float] = []
+        pred_delta_aucs: List[float] = []
+        support: List[Dict[str, object]] = []
+        wt_counts: List[int] = []
+        mut_counts: List[int] = []
+        for key in keys:
+            wt_true_kernel, wt_pred_kernel, wt_n, wt_frame_counts = wt_kernels[key]
+            mut_true_kernel, mut_pred_kernel, mut_n, mut_frame_counts = mut_kernels[key]
+            delta_true = wt_true_kernel - mut_true_kernel
+            delta_pred = wt_pred_kernel - mut_pred_kernel
+            observed_curves.append(delta_true)
+            predicted_curves.append(delta_pred)
+            wt_auc_true = _trapz(wt_true_kernel, float(dt_obs))
+            mut_auc_true = _trapz(mut_true_kernel, float(dt_obs))
+            wt_auc_pred = _trapz(wt_pred_kernel, float(dt_obs))
+            mut_auc_pred = _trapz(mut_pred_kernel, float(dt_obs))
+            wt_aucs.append(wt_auc_true)
+            mut_aucs.append(mut_auc_true)
+            true_delta_aucs.append(wt_auc_true - mut_auc_true)
+            pred_delta_aucs.append(wt_auc_pred - mut_auc_pred)
+            wt_counts.append(wt_n)
+            mut_counts.append(mut_n)
+            support.append({
+                "stim_signature": list(key[0]),
+                "response_neuron": int(key[1]),
+                "wt_n_trials": int(wt_n),
+                "mut_n_trials": int(mut_n),
+                "wt_frame_trial_counts": wt_frame_counts.astype(int).tolist(),
+                "mut_frame_trial_counts": mut_frame_counts.astype(int).tolist(),
+                "delta_k_true_mean": float(np.mean(delta_true)),
+                "delta_k_pred_mean": float(np.mean(delta_pred)),
+                "delta_auc_true": float(wt_auc_true - mut_auc_true),
+                "delta_auc_pred": float(wt_auc_pred - mut_auc_pred),
+                "n_frames": int(n_frames),
+            })
+        if not observed_curves:
+            continue
+        cat_true = np.concatenate(observed_curves)
+        cat_pred = np.concatenate(predicted_curves)
+        pair_keys = [
+            {"stim_signature": item["stim_signature"], "response_neuron": item["response_neuron"]}
+            for item in support
+        ]
+        keys_bytes = json.dumps(
+            pair_keys, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8")
+        support_bytes = json.dumps(
+            support, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8")
+        out = res[name]
+        out.update({
+            "n_matched_pairs": int(len(observed_curves)),
+            "n_points": int(cat_true.size),
+            "matched_pair_keys": pair_keys,
+            "matched_pair_keys_sha256": hashlib.sha256(keys_bytes).hexdigest(),
+            "paired_effects": support,
+            "matched_pair_support_sha256": hashlib.sha256(support_bytes).hexdigest(),
+            "wt_n_trials_min": int(min(wt_counts)),
+            "mut_n_trials_min": int(min(mut_counts)),
+            "delta_k_r": _pearson_or_none(cat_true, cat_pred),
+            "delta_k_r2": _r2_or_none(cat_true, cat_pred),
+            "delta_k_rmse": float(np.sqrt(np.mean((cat_true - cat_pred) ** 2))),
+            "wt_auc_true_mean": float(np.mean(wt_aucs)),
+            "mut_auc_true_mean": float(np.mean(mut_aucs)),
+            "delta_auc_true_mean": float(np.mean(true_delta_aucs)),
+            "delta_auc_pred_mean": float(np.mean(pred_delta_aucs)),
+            "delta_auc_r": _pearson_or_none(
+                np.asarray(true_delta_aucs), np.asarray(pred_delta_aucs)
+            ),
+            "delta_auc_mae": float(np.mean(np.abs(
+                np.asarray(true_delta_aucs) - np.asarray(pred_delta_aucs)
+            ))),
+        })
     return res
 
