@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Kaggle entry for separately published Fold-0 training and TTT artifacts."""
+"""Kaggle entry for Phase 8A matched topology and zero-shot continuation."""
 from __future__ import annotations
 
 import hashlib
@@ -14,6 +14,7 @@ from pathlib import Path, PurePosixPath
 INPUT = Path("/kaggle/input")
 WORK = Path("/kaggle/working")
 SOURCE_BUNDLE = "phase8a_topology_source.tgz.bin"
+CV_SOURCE_BUNDLE = "phase8a_topology_cv_source.tgz.bin"
 UNC31_SOURCE_BUNDLE = "phase8a_unc31_source.tgz.bin"
 UNC31_CACHE = "randi_unc31_causal_pre40.npz"
 CONTROLS_MANIFEST_SHA256 = "5119e1da37f477070393e18f7a639b1d64cfd2fc61df856db6f27729e3ab2431"
@@ -48,19 +49,31 @@ def unpack(path: Path, expected: str, dest: Path, roots: set[str]) -> None:
         archive.extractall(dest, members=members, filter="data")
 
 
-def run(mode: str, source_sha256: str, training_sha256: str | None = None) -> None:
-    if mode not in ("train", "score", "unc31") or (mode == "score") != (training_sha256 is not None):
-        raise ValueError("Only topology scoring requires a verified training artifact")
-    bundle = WORK / f"phase8a_topology_{mode}.tgz"
+def run(mode: str, source_sha256: str, training_sha256: str | None = None, *, fold: int = 0) -> None:
+    if mode not in ("train", "score", "unc31", "zero_shot_cv") or (mode == "score") != (training_sha256 is not None):
+        raise ValueError("Only the original Fold-0 scoring stage takes a separate training archive")
+    cv = mode == "zero_shot_cv"
+    if (cv and fold not in range(1, 5)) or (not cv and fold != 0):
+        raise ValueError("The zero-shot continuation takes one of folds 1–4; other modes require Fold 0")
+    bundle = WORK / (f"phase8a_topology_cv_f{fold}.tgz" if cv else f"phase8a_topology_{mode}.tgz")
     if bundle.exists():
         raise FileExistsError(bundle)
     os.environ.update(OMP_NUM_THREADS="2", OPENBLAS_NUM_THREADS="2", MKL_NUM_THREADS="2", PYTHONUNBUFFERED="1")
     cache = mounted_file(CACHE)
-    source = mounted_file(UNC31_SOURCE_BUNDLE if mode == "unc31" else SOURCE_BUNDLE)
+    source = mounted_file({"unc31": UNC31_SOURCE_BUNDLE, "zero_shot_cv": CV_SOURCE_BUNDLE}.get(mode, SOURCE_BUNDLE))
     with tempfile.TemporaryDirectory(prefix="phase8a-topology-") as temporary:
         scratch = Path(temporary)
-        unpack(source, source_sha256, scratch, {"repo", "fold_0.json"})
-        repo, split = scratch / "repo", scratch / "fold_0.json"
+        roots = {"repo", "fold_0.json"}
+        if cv:
+            roots.update({"cv_plan.json", *(f"fold_{i}.json" for i in range(1, 5))})
+        unpack(source, source_sha256, scratch, roots)
+        repo, split = scratch / "repo", scratch / f"fold_{fold}.json"
+        if cv:
+            entry = json.loads((scratch / "cv_plan.json").read_bytes())["folds"][fold]
+            if entry["fold"] != fold or sha256(split) != entry["split_sha256"]:
+                raise ValueError("Split differs from the locked zero-shot plan")
+            fold_args = ["--fold", str(fold), "--split-sha256", entry["split_sha256"]]
+        scoring = scratch / "scoring"
         train = scratch / "training"
         if training_sha256 is not None:
             upstream = scratch / "upstream"
@@ -83,14 +96,16 @@ def run(mode: str, source_sha256: str, training_sha256: str | None = None) -> No
                        "--calib-folds", "3", "--calib-steps", "10", "--substeps", "4", "--pre-vols", "40",
                        "--num-samples", "8", "--evoked-syn-priors", "--tau-np-prior", "1.0", "--tau-ma-prior", "1.0"]
         else:
-            out = train if mode == "train" else scratch / "scoring"
+            out = scoring if mode == "score" else train
             command = [sys.executable, "-u", str(repo / "tools" / (
-                "run_phase8a_topology.py" if mode == "train" else "run_phase8a_topology_ttt.py"
+                "run_phase8a_topology_ttt.py" if mode == "score" else "run_phase8a_topology.py"
             )), "--cache", str(cache), "--split-file", str(split), "--out", str(out)]
             if mode == "score":
                 command.extend(["--train-dir", str(train)])
+            if cv:
+                command.extend(fold_args)
         metadata = {
-            "mode": mode, "fold": 0, "source_sha256": source_sha256,
+            "mode": mode, "fold": fold, "source_sha256": source_sha256,
             "training_archive_sha256": training_sha256,
             "launcher_sha256": sha256(Path(__file__)), "status": "incomplete",
         }
@@ -98,6 +113,13 @@ def run(mode: str, source_sha256: str, training_sha256: str | None = None) -> No
             subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--disable-pip-version-check",
                             "pyro-ppl==1.9.2", "xlrd", "torchinfo"], check=True)
             subprocess.run(command, cwd=repo, check=True)
+            if cv:
+                subprocess.run(
+                    [sys.executable, "-u", "tools/run_phase8a_topology_ttt.py",
+                     "--cache", str(cache), "--split-file", str(split),
+                     "--train-dir", str(train), "--out", str(scoring), *fold_args],
+                    cwd=repo, check=True,
+                )
             if mode == "unc31":
                 if not (out / "matched_cv.json").is_file():
                     raise FileNotFoundError("Matched unc-31 result was not written")
@@ -109,7 +131,8 @@ def run(mode: str, source_sha256: str, training_sha256: str | None = None) -> No
             pending = bundle.with_suffix(".partial")
             with tarfile.open(pending, "w:gz", compresslevel=3) as archive:
                 archive.add(state, arcname=state.name)
-                if out.exists():
-                    archive.add(out, arcname=out.name)
+                for result in (out, scoring) if cv else (out,):
+                    if result.exists():
+                        archive.add(result, arcname=result.name)
             pending.replace(bundle)
             print(f"[archive-ready] {sha256(bundle)} {bundle.name}", flush=True)

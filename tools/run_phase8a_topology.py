@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Train and lock the matched Fold-0 intact/disjoint Phase 8A topology runs."""
+"""Train and lock matched intact/disjoint Phase 8A topology runs."""
 from __future__ import annotations
 
 import argparse
@@ -50,6 +50,11 @@ RELEASE_RULES = {
     "paired_delta_change": "delta_ttt_d - delta_zero_shot greater than or equal to 0, without rounding",
     "missing_duplicate_incomplete_or_nonfinite_input": "fail closed",
 }
+ZERO_SHOT_RULES = {
+    "scope": "descriptive zero-shot fold diagnostics; no stopping rule",
+    "zero_shot": RELEASE_RULES["zero_shot_and_ttt_d"],
+    "missing_duplicate_incomplete_or_nonfinite_input": "fail closed",
+}
 SOURCE_FILES = (
     "c302.py", "pyro_svi_vae.py", "pyro_svi_c302.py", "vae.py", "tcn.py", "utils.py",
     "tools/eval_checkpoint.py", "tools/kernel_metrics.py", "tools/run_phase8a_factorial.py",
@@ -84,13 +89,19 @@ def write_json(path: Path, value: object) -> None:
     pending.replace(path)
 
 
-def verify_inputs(cache: Path, split_file: Path) -> dict[str, object]:
+def verify_inputs(cache: Path, split_file: Path, *, fold: int = 0,
+                  split_sha256: str | None = None) -> dict[str, object]:
     import numpy as np
+
+    if fold == 0 and split_sha256 in (None, factorial.SPLIT_SHA):
+        split_sha256 = factorial.SPLIT_SHA
+    elif fold not in range(1, 5) or not split_sha256:
+        raise ValueError("Use the original Fold-0 split or supply a locked digest for Fold 1–4")
 
     ids_file = REPO / "pumpprobe/pumpprobe/aconnectome_ids.txt"
     sources = {
         "cache": (cache, factorial.CACHE_SHA),
-        "split": (split_file, factorial.SPLIT_SHA),
+        "split": (split_file, split_sha256),
         "neuron_ids": (ids_file, factorial.IDS_SHA),
     }
     for name, (path, expected) in sources.items():
@@ -105,33 +116,35 @@ def verify_inputs(cache: Path, split_file: Path) -> dict[str, object]:
         raise ValueError("WT cache metadata does not contain the locked 3184 trials")
 
     split = json.loads(split_file.read_text(encoding="utf-8"))
-    expected_counts = {"train": 2031, "val": 516, "test": 637}
-    if not isinstance(split, dict) or set(split) != set(expected_counts):
-        raise ValueError("locked Fold-0 split must contain exactly train, val, and test")
-    if {key: len(value) for key, value in split.items()} != expected_counts:
+    if not isinstance(split, dict) or set(split) != {"train", "val", "test"}:
+        raise ValueError("split must contain exactly train, val, and test")
+    if any(not isinstance(values, list) or not values for values in split.values()):
+        raise ValueError("split partitions must be nonempty lists")
+    trial_counts = {key: len(value) for key, value in split.items()}
+    if fold == 0 and trial_counts != {"train": 2031, "val": 516, "test": 637}:
         raise ValueError("unexpected locked Fold-0 trial counts")
     if any(type(index) is not int for values in split.values() for index in values):
-        raise ValueError("Fold-0 split indices must be integers")
+        raise ValueError("split indices must be integers")
     all_indices = [index for values in split.values() for index in values]
     if sorted(all_indices) != list(range(len(meta))):
-        raise ValueError("Fold-0 trials are not a complete, disjoint partition")
+        raise ValueError("trials are not a complete, disjoint partition")
     groups = {
         key: {int(meta[index]["rec_id"]) for index in values}
         for key, values in split.items()
     }
     if sum(len(group) for group in groups.values()) != len(set.union(*groups.values())):
-        raise ValueError("Fold-0 recording leakage across partitions")
+        raise ValueError("recording leakage across partitions")
     recording_counts = {key: len(value) for key, value in groups.items()}
     if recording_counts != {"train": 70, "val": 18, "test": 22}:
-        raise ValueError(f"unexpected Fold-0 recording counts: {recording_counts}")
+        raise ValueError(f"unexpected recording counts for Fold {fold}: {recording_counts}")
     return {
         "sha256": {name: expected for name, (_, expected) in sources.items()},
         "cache_filename": cache.name,
         "split_source_filename": split_file.name,
-        "split_archive_path": "fold_0.json",
-        "trial_counts": expected_counts,
+        "split_archive_path": f"fold_{fold}.json",
+        "trial_counts": trial_counts,
         "recording_counts": recording_counts,
-        "split_sha256": factorial.SPLIT_SHA,
+        "split_sha256": split_sha256,
         "cache_sha256": factorial.CACHE_SHA,
     }
 
@@ -563,9 +576,7 @@ def _score_stats(values: Mapping[int, float]) -> dict[str, object]:
     }
 
 
-def summarize_gate(rows: Sequence[Mapping[str, Any]]) -> dict[str, object]:
-    """Compute the predeclared paired zero-shot/TTT gate; malformed data fails closed."""
-    raw_rows = _json_safe(rows)
+def _summarize_modes(rows: Sequence[Mapping[str, Any]], score_modes: tuple[str, ...]):
     errors: list[str] = []
     expected = { (seed, None) for seed, _ in PAIRS } | { (seed, shuffle) for seed, shuffle in PAIRS }
     if not isinstance(rows, Sequence) or isinstance(rows, (str, bytes, bytearray)):
@@ -599,7 +610,7 @@ def summarize_gate(rows: Sequence[Mapping[str, Any]]) -> dict[str, object]:
             continue
         keyed[key] = row
         parsed_scores[key] = {}
-        for mode in ("zero_shot", "ttt_d"):
+        for mode in score_modes:
             scores: dict[str, float] = {}
             for metric in PRIMARY_GRAPH_FIELDS:
                 try:
@@ -611,7 +622,7 @@ def summarize_gate(rows: Sequence[Mapping[str, Any]]) -> dict[str, object]:
     missing = sorted(expected - set(keyed), key=lambda item: (item[0], -1 if item[1] is None else item[1]))
     if missing:
         errors.append(f"missing seed/shuffle rows: {missing}")
-    if len(keyed) != 6 or len(parsed_scores) != 6 or any(len(parsed_scores.get(key, {})) != 2 for key in expected):
+    if len(parsed_scores) != 6 or any(len(scores) != len(score_modes) for scores in parsed_scores.values()):
         if not errors:
             errors.append("incomplete score rows")
 
@@ -621,18 +632,11 @@ def summarize_gate(rows: Sequence[Mapping[str, Any]]) -> dict[str, object]:
             "paired_delta_exceeds_sem": False,
             "all_intact_stim_positive": False,
         }
-        for mode in ("zero_shot", "ttt_d")
+        for mode in score_modes
     }
-    delta_change_flag = False
-    modes: dict[str, object] = {}
-    delta_change: dict[str, object] = {
-        "zero_shot_delta": None,
-        "ttt_d_delta": None,
-        "ttt_d_minus_zero_shot": None,
-        "nonnegative": False,
-    }
+    modes: dict[str, dict[str, object]] = {}
     if not errors:
-        for mode in ("zero_shot", "ttt_d"):
+        for mode in score_modes:
             intact_scores = {seed: parsed_scores[(seed, None)][mode] for seed in SEEDS}
             disjoint_scores = {seed: parsed_scores[(seed, SHUFFLE_BY_SEED[seed])][mode] for seed in SEEDS}
             group_scores = {
@@ -665,6 +669,27 @@ def summarize_gate(rows: Sequence[Mapping[str, Any]]) -> dict[str, object]:
                 "paired_deltas": paired_deltas,
                 "flags": flags[mode],
             }
+    return modes, flags, errors
+
+
+def summarize_zero_shot(rows: Sequence[Mapping[str, Any]]) -> dict[str, object]:
+    """Return descriptive paired statistics without an online-adaptation gate."""
+    modes, _, errors = _summarize_modes(rows, ("zero_shot",))
+    if errors:
+        raise ValueError("; ".join(errors))
+    return modes["zero_shot"]
+
+
+def summarize_gate(rows: Sequence[Mapping[str, Any]]) -> dict[str, object]:
+    """Compute the original Fold-0 joint gate; malformed data fails closed."""
+    modes, flags, errors = _summarize_modes(rows, ("zero_shot", "ttt_d"))
+    delta_change: dict[str, object] = {
+        "zero_shot_delta": None,
+        "ttt_d_delta": None,
+        "ttt_d_minus_zero_shot": None,
+        "nonnegative": False,
+    }
+    if not errors:
         zero_delta = float(modes["zero_shot"]["paired_deltas"]["evoked_hop1_r2"]["mean"])
         ttt_delta = float(modes["ttt_d"]["paired_deltas"]["evoked_hop1_r2"]["mean"])
         delta_change = {
@@ -673,7 +698,7 @@ def summarize_gate(rows: Sequence[Mapping[str, Any]]) -> dict[str, object]:
             "ttt_d_minus_zero_shot": ttt_delta - zero_delta,
             "nonnegative": ttt_delta - zero_delta >= 0.0,
         }
-        delta_change_flag = bool(delta_change["nonnegative"])
+    delta_change_flag = bool(delta_change["nonnegative"])
 
     passed = bool(
         not errors
@@ -685,7 +710,7 @@ def summarize_gate(rows: Sequence[Mapping[str, Any]]) -> dict[str, object]:
         "flags": {**flags, "delta_change_nonnegative": delta_change_flag},
         "modes": modes,
         "delta_change": delta_change,
-        "raw_stats": {"rows": raw_rows, "valid": not errors, "errors": errors},
+        "raw_stats": {"rows": _json_safe(rows), "valid": not errors, "errors": errors},
         "errors": errors,
     }
 
@@ -772,6 +797,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache", required=True, type=Path)
     parser.add_argument("--split-file", required=True, type=Path)
+    parser.add_argument("--fold", default=0, type=int, choices=range(5))
+    parser.add_argument("--split-sha256", help="Required digest for a locked Fold 1–4 split")
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
 
@@ -786,12 +813,12 @@ def main() -> None:
     cache, split_source, out = (path.resolve() for path in (args.cache, args.split_file, args.out))
     if out.exists():
         parser.error(f"--out must be a new directory: {out}")
-    inputs = verify_inputs(cache, split_source)
+    inputs = verify_inputs(cache, split_source, fold=args.fold, split_sha256=args.split_sha256)
     out.mkdir(parents=True, exist_ok=False)
-    split_archive = out / "fold_0.json"
+    split_archive = out / inputs["split_archive_path"]
     split_archive.write_bytes(split_source.read_bytes())
-    if sha256(split_archive) != factorial.SPLIT_SHA:
-        raise ValueError("archived Fold-0 split differs from the locked source")
+    if sha256(split_archive) != inputs["split_sha256"]:
+        raise ValueError("archived split differs from the locked source")
 
     observer_config = factorial.config("heterogeneous_off")
     plans: dict[tuple[int, int | None], dict[str, Any]] = {}
@@ -832,7 +859,7 @@ def main() -> None:
 
     sources = {name: sha256(REPO / name) for name in SOURCE_FILES}
     protocol: dict[str, object] = {
-        "fold": 0,
+        "fold": args.fold,
         "inputs": inputs,
         "runtime": _runtime(torch, pyro, np, sklearn, lanes),
         "runs": [plans[_case_key(seed, shuffle_seed)] for seed, shuffle_seed in PAIRS for shuffle_seed in (None, shuffle_seed)],
@@ -872,13 +899,13 @@ def main() -> None:
             "Stage-1/Stage-2 validation supervision uses the intact chemical+gap adjacency. "
             "Shuffled runs do not pass --use-model-adj-for-supervision."
         ),
-        "release_rules": RELEASE_RULES,
+        "release_rules": ZERO_SHOT_RULES if args.fold else RELEASE_RULES,
         "test_scoring": "prohibited in this runner; every training command includes --skip-test-eval",
         "completed_without_test_scoring": False,
     }
     write_json(out / "protocol.json", protocol)
     start = time.monotonic()
-    print(f"[preflight] Fold 0; 3 intact/disjoint pairs; GPUs={lanes}; {inputs['trial_counts']}", flush=True)
+    print(f"[preflight] Fold {args.fold}; 3 intact/disjoint pairs; GPUs={lanes}; {inputs['trial_counts']}", flush=True)
 
     stage1_results = _run_scheduled_stage("stage1", plans, envs, out)
     for key, result in stage1_results.items():
