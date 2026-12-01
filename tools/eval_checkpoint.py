@@ -28,6 +28,8 @@ def main() -> None:
     p.add_argument("--shuffle-seed", default=None, type=int)
     p.add_argument("--no-prestim-encoder", action="store_true")
     p.add_argument("--per-neuron-kinetics", action="store_true")
+    p.add_argument("--wide-kinetics-priors", action="store_true")
+    p.add_argument("--graded-inhibition-priors", action="store_true")
     p.add_argument("--per-edge-release", action="store_true")
     p.add_argument("--per-neuron-stim-gain", action="store_true")
     p.add_argument("--wide-amp-priors", action="store_true")
@@ -74,6 +76,15 @@ def main() -> None:
     test_idx = [int(i) for i in split["test"]]
     loader = DataLoader(Subset(dataset, test_idx), batch_size=max(1, int(args.batch_size)), shuffle=False)
 
+    snap = torch.load(args.checkpoint, map_location=device, weights_only=False)
+    model_config = snap.get("MODEL_CONFIG", {})
+    observer_config = snap.get("OBSERVER_CONFIG", {})
+    ms = snap["MODEL_STATE"]
+    tau_t = ms.get("guide.tau_ca_loc", ms.get("guide.tau_ca_loc_unconstrained"))
+    eff_per_neuron_kin = bool(args.per_neuron_kinetics or (tau_t is not None and tau_t.ndim >= 1))
+    eff_wide_kin = bool(args.wide_kinetics_priors or model_config.get("wide_kinetics_priors", False))
+    eff_graded_inh = bool(args.graded_inhibition_priors or model_config.get("graded_inhibition_priors", False))
+
     step = c302.readConnectome(
         os.path.join(REPO, "data/CElegansNeuronTables.xls"),
         use_extrasynaptic=bool(args.use_extrasynaptic or args.split_extrasynaptic),
@@ -90,15 +101,13 @@ def main() -> None:
         tau_mod_prior_std=args.tau_mod_prior_std,
         shuffle_seed=args.shuffle_seed,
         shuffle_disjoint=args.shuffle_disjoint,
+        graded_inhibition_priors=eff_graded_inh,
     )
     use_prestim = not args.no_prestim_encoder
-    snap = torch.load(args.checkpoint, map_location=device, weights_only=False)
-    observer_config = snap.get("OBSERVER_CONFIG", {})
     if observer_config:
         if not (args.latent_ssm and observer_config["heterogeneous_leak_gauge"] == args.heterogeneous_leak_gauge):
             p.error("latent SSM and leak gauge must match the saved observer configuration")
         step.Neuron.conductance.clamp_unit_leak = observer_config["clamp_unit_leak"]
-    ms = snap["MODEL_STATE"]
     u_chem_t = next((ms[k] for k in ("decoder.U_chem_unconstrained", "decoder.U_chem") if k in ms), None)
     worm_b_t = next(
         (ms[k] for k in ("guide.worm_b_loc_unconstrained", "guide.worm_b_loc", "decoder.worm_b_unconstrained", "decoder.worm_b") if k in ms),
@@ -115,7 +124,7 @@ def main() -> None:
         prestim_rank=16,
         variational_prestim=bool(args.direct_global_guide and use_prestim),
         prestim_oscillatory=args.prestim_oscillatory,
-        per_neuron_kinetics=args.per_neuron_kinetics,
+        per_neuron_kinetics=eff_per_neuron_kin,
         per_edge_release=args.per_edge_release,
         stim_actuator=args.stim_actuator,
         stim_tau_rise=args.stim_tau_rise,
@@ -133,6 +142,7 @@ def main() -> None:
         worm_latent_dim=worm_dim_ckpt,
         num_worms=num_worms_ckpt,
         ssm_prestim_physics=observer_config.get("ssm_prestim_physics", True),
+        wide_kinetics_priors=eff_wide_kin,
     )
     model = vae.VAElegans(
         rec,
@@ -185,6 +195,9 @@ def main() -> None:
         "syn_filter": bool(args.syn_filter),
         "prestim_oscillatory": bool(args.prestim_oscillatory),
         "dimensionless_physiology": bool(args.dimensionless_physiology),
+        "per_neuron_kinetics": eff_per_neuron_kin,
+        "wide_kinetics_priors": eff_wide_kin,
+        "graded_inhibition_priors": eff_graded_inh,
         "latent_ssm": bool(args.latent_ssm),
         "substeps": args.substeps,
         "eval_seed": args.eval_seed,

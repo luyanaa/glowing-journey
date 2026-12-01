@@ -160,16 +160,26 @@ class conductanceLayer(PyroModule):
         V_{t+dt} = (V_t + (dt / C) * (I_t + G * E)) / (1 + dt * G / C)
     """
 
-    def __init__(self, input_size: int, dimensionless: bool = False, leak_gauge: str = "unit"):
+    def __init__(
+        self,
+        input_size: int,
+        dimensionless: bool = False,
+        leak_gauge: str = "unit",
+        graded_inhibition_priors: bool = False,
+    ):
         super().__init__()
         if leak_gauge not in ("unit", "zero_mean_log"):
             raise ValueError(f"Unsupported leak_gauge={leak_gauge!r}; expected 'unit' or 'zero_mean_log'.")
         self.input_size = input_size
         self.dimensionless = bool(dimensionless)
         self.leak_gauge = str(leak_gauge)
+        self.graded_inhibition_priors = bool(graded_inhibition_priors)
         self.clamp_unit_leak = False
         self.register_buffer("_dev_ref", torch.tensor(0.0))
-        self.E = _sample_normal(self, -0.065, 0.005, shape=(input_size,), to_event=1)
+        if self.graded_inhibition_priors:
+            self.E = _sample_normal(self, -0.045, 0.006, shape=(input_size,), to_event=1)
+        else:
+            self.E = _sample_normal(self, -0.065, 0.005, shape=(input_size,), to_event=1)
         if self.dimensionless:
             self.register_buffer("G", torch.ones(input_size, dtype=torch.float32))
             if self.leak_gauge == "zero_mean_log":
@@ -221,11 +231,15 @@ class neuronLayer(PyroModule):
         neuronList: Optional[Dict[int, PyroModule]] = None,
         dimensionless: bool = False,
         leak_gauge: str = "unit",
+        graded_inhibition_priors: bool = False,
     ):
         super().__init__()
         self.neuronSize = neuronSize
         self.conductance = conductanceLayer(
-            input_size=neuronSize, dimensionless=dimensionless, leak_gauge=leak_gauge
+            input_size=neuronSize,
+            dimensionless=dimensionless,
+            leak_gauge=leak_gauge,
+            graded_inhibition_priors=graded_inhibition_priors,
         )
         self._neuron_List = PyroModuleDict(
             {str(int(k)): v for k, v in (neuronList or {}).items()}
@@ -377,6 +391,7 @@ class WicksSynapse(PyroModule):
         evoked_syn_priors: bool = False,
         cond_scale: float = 1.0,
         use_syn_filter: bool = False,
+        graded_inhibition_priors: bool = False,
     ):
         super().__init__()
         src = np.asarray(synapseInput, dtype=np.int64).reshape(-1)
@@ -390,6 +405,7 @@ class WicksSynapse(PyroModule):
         self.evoked_syn_priors = bool(evoked_syn_priors)
         self.cond_scale = float(cond_scale)
         self.use_syn_filter = bool(use_syn_filter)
+        self.graded_inhibition_priors = bool(graded_inhibition_priors)
         self.register_buffer("synapseInput", torch.as_tensor(src, dtype=torch.long))
         self.register_buffer("synapseOutput", torch.as_tensor(dst, dtype=torch.long))
         self.register_buffer("synapseWeight", torch.as_tensor(w, dtype=torch.float32))
@@ -397,7 +413,8 @@ class WicksSynapse(PyroModule):
         self.register_buffer("_dev_ref", torch.tensor(0.0))
         if self.inputSize > 0:
             if e_rev_loc is None:
-                e_rev_loc_t = torch.full((self.inputSize,), -0.025, dtype=torch.float32)
+                default_erev = -0.045 if self.graded_inhibition_priors else -0.025
+                e_rev_loc_t = torch.full((self.inputSize,), default_erev, dtype=torch.float32)
             else:
                 e_rev_loc_t = torch.as_tensor(e_rev_loc, dtype=torch.float32).reshape(-1)
             if e_rev_scale is None:
@@ -412,7 +429,7 @@ class WicksSynapse(PyroModule):
             # so high-degree hubs avoid resting tonic depolarization while evoked release remains responsive.
             g_max_med = (0.015 if self.evoked_syn_priors else 0.01) * self.cond_scale
             g_max_scale = 0.95 if self.evoked_syn_priors else (1.1 if self.wide_amp_priors else 0.85)
-            v_rest_loc = -0.042
+            v_rest_loc = -0.032 if self.graded_inhibition_priors else -0.042
             v_slope_loc = math.log(0.008) if self.evoked_syn_priors else math.log(0.015)
             v_slope_scale = 0.35 if self.evoked_syn_priors else 0.3
             self.g_max = (
@@ -603,6 +620,7 @@ class synapseLayer(PyroModule):
         tau_mod_prior_std: float = 0.5,
         genotype_conditioned: bool = False,
         fix_wired_mut: bool = False,
+        graded_inhibition_priors: bool = False,
     ):
         super().__init__()
         self.per_edge_release = bool(per_edge_release)
@@ -616,6 +634,8 @@ class synapseLayer(PyroModule):
         self.tau_mod_prior_std = float(tau_mod_prior_std)
         self.genotype_conditioned = bool(genotype_conditioned)
         self.fix_wired_mut = bool(fix_wired_mut)
+        self.graded_inhibition_priors = bool(graded_inhibition_priors)
+        self._mod_v_rest = -0.028 if self.graded_inhibition_priors else -0.042
         cond_scale = 2.0 if self.dimensionless else 1.0
         wicks_tuple = synapseList["Wicks"]
         self.Wicks_SRC, self.Wicks_DST, self.Wicks_Weight = wicks_tuple[:3]
@@ -640,6 +660,7 @@ class synapseLayer(PyroModule):
             evoked_syn_priors=evoked_syn_priors,
             cond_scale=cond_scale,
             use_syn_filter=self.use_syn_filter,
+            graded_inhibition_priors=self.graded_inhibition_priors,
         )
         self.general = GeneralSynapse(
             self.Gap_Junction_SRC,
@@ -759,7 +780,7 @@ class synapseLayer(PyroModule):
                     vs = torch.clamp(self.wicks.V_slope, min=1e-3)
                 states["chem"] = torch.sigmoid((pre_v - vr.to(dtype=v_rest_eq.dtype)) / vs.to(dtype=v_rest_eq.dtype))
         if self.use_extrasynaptic and self.split_extrasynaptic:
-            mod_eq = torch.sigmoid((v_rest_eq + 0.042) / 0.012)
+            mod_eq = torch.sigmoid((v_rest_eq - self._mod_v_rest) / 0.012)
             if len(self.NP_SRC) > 0:
                 states["np"] = mod_eq
             if len(self.MA_SRC) > 0:
@@ -839,7 +860,7 @@ class synapseLayer(PyroModule):
             )
 
         if self.use_extrasynaptic and self.split_extrasynaptic:
-            mod_inst = torch.sigmoid((inputSignal + 0.042) / 0.012)
+            mod_inst = torch.sigmoid((inputSignal - self._mod_v_rest) / 0.012)
             if len(self.NP_SRC) > 0:
                 if syn_states is not None and "np" in syn_states:
                     alpha_np = None if syn_cache is None else syn_cache.get("alpha_np")
@@ -879,11 +900,11 @@ class synapseLayer(PyroModule):
         elif self.use_extrasynaptic and len(self.Generic_SRC) > 0:
             w_extra = None if syn_cache is None else syn_cache.get("extra")
             if w_extra is not None:
-                drive = drive + torch.sigmoid((inputSignal + 0.042) / 0.012) @ w_extra
+                drive = drive + torch.sigmoid((inputSignal - self._mod_v_rest) / 0.012) @ w_extra
             else:
                 dim = 0 if inputSignal.dim() == 1 else 1
                 pre_v = torch.index_select(inputSignal, dim, self.generic_src_t)
-                mod_cur = self.extrasyn_gain * torch.sigmoid((pre_v + 0.042) / 0.012)
+                mod_cur = self.extrasyn_gain * torch.sigmoid((pre_v - self._mod_v_rest) / 0.012)
                 drive.index_add_(dim, self.generic_dst_t, mod_cur)
         return drive, cond
 
@@ -971,28 +992,46 @@ class CalciumGCaMPLayer(PyroModule):
     V_TH_CA_HIGH = -0.015
 
     @classmethod
-    def logit_to_v_th_ca(cls, logit: Union[float, torch.Tensor]) -> torch.Tensor:
-        """Map an unconstrained logit smoothly into strictly bounded (V_TH_CA_LOW, V_TH_CA_HIGH) V."""
+    def logit_to_v_th_ca(
+        cls,
+        logit: Union[float, torch.Tensor],
+        low: Optional[float] = None,
+        high: Optional[float] = None,
+    ) -> torch.Tensor:
+        """Map an unconstrained logit smoothly into strictly bounded (low, high) V."""
         if not isinstance(logit, torch.Tensor):
             logit = torch.as_tensor(logit, dtype=torch.float32)
+        lo = cls.V_TH_CA_LOW if low is None else float(low)
+        hi = cls.V_TH_CA_HIGH if high is None else float(high)
         s = torch.sigmoid(logit)
-        return (1.0 - s) * cls.V_TH_CA_LOW + s * cls.V_TH_CA_HIGH
+        return (1.0 - s) * lo + s * hi
 
     @classmethod
-    def v_th_ca_to_logit(cls, v_th_ca: Union[float, torch.Tensor]) -> torch.Tensor:
-        """Inverse map from voltage in (V_TH_CA_LOW, V_TH_CA_HIGH) V to unconstrained logit."""
+    def v_th_ca_to_logit(
+        cls,
+        v_th_ca: Union[float, torch.Tensor],
+        low: Optional[float] = None,
+        high: Optional[float] = None,
+    ) -> torch.Tensor:
+        """Inverse map from voltage in (low, high) V to unconstrained logit."""
         if not isinstance(v_th_ca, torch.Tensor):
             v = torch.as_tensor(v_th_ca, dtype=torch.float32)
         elif not v_th_ca.is_floating_point():
             v = v_th_ca.to(dtype=torch.float32)
         else:
             v = v_th_ca
-        p = torch.clamp((v - cls.V_TH_CA_LOW) / (cls.V_TH_CA_HIGH - cls.V_TH_CA_LOW), 1e-6, 1.0 - 1e-6)
+        lo = cls.V_TH_CA_LOW if low is None else float(low)
+        hi = cls.V_TH_CA_HIGH if high is None else float(high)
+        p = torch.clamp((v - lo) / (hi - lo), 1e-6, 1.0 - 1e-6)
         return torch.logit(p)
 
     @property
     def v_th_ca(self) -> torch.Tensor:
-        return self.logit_to_v_th_ca(self.v_th_ca_logit)
+        return self.logit_to_v_th_ca(
+            self.v_th_ca_logit,
+            low=getattr(self, "v_th_ca_low", self.V_TH_CA_LOW),
+            high=getattr(self, "v_th_ca_high", self.V_TH_CA_HIGH),
+        )
 
     def __init__(
         self,
@@ -1000,6 +1039,8 @@ class CalciumGCaMPLayer(PyroModule):
         ca_rest: float = 0.05,
         hill_n: float = 2.0,
         per_neuron_kinetics: bool = False,
+        graded_inhibition_priors: bool = False,
+        wide_kinetics_priors: bool = False,
     ):
         super().__init__()
         self.register_buffer("_dev_ref", torch.tensor(0.0))
@@ -1007,32 +1048,49 @@ class CalciumGCaMPLayer(PyroModule):
         self.ca_rest = float(ca_rest)
         self.hill_n = float(hill_n)
         self.per_neuron_kinetics = bool(per_neuron_kinetics)
+        self.graded_inhibition_priors = bool(graded_inhibition_priors)
+        self.wide_kinetics_priors = bool(wide_kinetics_priors)
 
         # Shared nuclear GCaMP6s indicator kinetics + neuron-specific gain/offset.
         # Sample v_th_ca_logit as an unconstrained Normal and map deterministically via sigmoid
-        # into (-60 mV, -15 mV), below excitatory E_rev = 0 V. Using an unconstrained site avoids
-        # PyTorch's AffineTransform.codomain == constraints.real pitfall under Pyro AutoGuides,
-        # guaranteeing strict physiological bounds under AutoDiagonalNormal, VAE, and NUTS/MCMC.
-        # At logit = -0.05: -0.060 + 0.045 * sigmoid(-0.05) ≈ -0.0381 V, keeping resting
-        # indicator saturation low (b0 ~ 0.17) while matching nuclear GCaMP6s rise (~8-10 s)
-        # and slow decay (~15-25 s) observed in Randi et al. optogenetic recordings.
-        self.v_th_ca_logit = _sample_normal(self, -0.05, 0.8)
+        # into (-60 mV, -15 mV) (or (-55 mV, +5 mV) under graded_inhibition_priors).
+        if self.graded_inhibition_priors:
+            self.v_th_ca_low = -0.055
+            self.v_th_ca_high = 0.005
+            self.v_th_ca_logit = _sample_normal(self, 0.0, 0.8)
+        else:
+            self.v_th_ca_low = self.V_TH_CA_LOW
+            self.v_th_ca_high = self.V_TH_CA_HIGH
+            self.v_th_ca_logit = _sample_normal(self, -0.05, 0.8)
         self.v_slope_ca = _sample_lognormal(self, math.log(0.008), 0.3)
         self.alpha_ca = _sample_lognormal(self, math.log(2.5), 0.4)
-        if self.per_neuron_kinetics:
-            # Hierarchical per-neuron Ca2+ extrusion / GCaMP unbinding.  The prior is
-            # deliberately tight around the v3 global values so a warm start cannot
-            # collapse into arbitrarily fast/slow kinetics.
-            self.tau_ca = _sample_lognormal(
-                self, math.log(7.0), 0.35, shape=(neuron_size,), to_event=1
-            )
-            self.k_off = _sample_lognormal(
-                self, math.log(0.045), 0.35, shape=(neuron_size,), to_event=1
-            )
+        if self.wide_kinetics_priors:
+            if self.per_neuron_kinetics:
+                self.tau_ca = _sample_lognormal(
+                    self, math.log(2.5), 0.85, shape=(neuron_size,), to_event=1
+                )
+                self.k_off = _sample_lognormal(
+                    self, math.log(0.25), 0.90, shape=(neuron_size,), to_event=1
+                )
+            else:
+                self.tau_ca = _sample_lognormal(self, math.log(2.5), 0.85)
+                self.k_off = _sample_lognormal(self, math.log(0.25), 0.90)
+            self.k_on = _sample_lognormal(self, math.log(0.25), 0.70)
         else:
-            self.tau_ca = _sample_lognormal(self, math.log(7.0), 0.45)
-            self.k_off = _sample_lognormal(self, math.log(0.045), 0.45)
-        self.k_on = _sample_lognormal(self, math.log(0.06), 0.45)
+            if self.per_neuron_kinetics:
+                # Hierarchical per-neuron Ca2+ extrusion / GCaMP unbinding.  The prior is
+                # deliberately tight around the v3 global values so a warm start cannot
+                # collapse into arbitrarily fast/slow kinetics.
+                self.tau_ca = _sample_lognormal(
+                    self, math.log(7.0), 0.35, shape=(neuron_size,), to_event=1
+                )
+                self.k_off = _sample_lognormal(
+                    self, math.log(0.045), 0.35, shape=(neuron_size,), to_event=1
+                )
+            else:
+                self.tau_ca = _sample_lognormal(self, math.log(7.0), 0.45)
+                self.k_off = _sample_lognormal(self, math.log(0.045), 0.45)
+            self.k_on = _sample_lognormal(self, math.log(0.06), 0.45)
 
         self.gain = _sample_lognormal(self, math.log(1.4), 0.5, shape=(neuron_size,), to_event=1)
         self.offset = _sample_normal(self, 0.0, 0.05, shape=(neuron_size,), to_event=1)
@@ -1114,7 +1172,8 @@ class CalciumGCaMPLayer(PyroModule):
         if squeeze:
             v_seq = v_seq.unsqueeze(0)
         if v_rest is None:
-            v_rest = torch.full_like(v_seq[:, 0, :], -0.065)
+            v_rest_default = -0.045 if getattr(self, "graded_inhibition_priors", False) else -0.065
+            v_rest = torch.full_like(v_seq[:, 0, :], v_rest_default)
         v_th_ca = self.v_th_ca
         ca, b, b_base = self.resting_state(v_rest, v_th_ca=v_th_ca)
         outs = []
@@ -1784,6 +1843,7 @@ class NematodeForStep(PyroModule):
         tau_mod_prior_std: float = 0.5,
         genotype_conditioned: bool = False,
         fix_wired_mut: bool = False,
+        graded_inhibition_priors: bool = False,
     ):
         super().__init__()
         self.register_buffer("_dev_ref", torch.tensor(0.0))
@@ -1795,9 +1855,14 @@ class NematodeForStep(PyroModule):
         self.leak_gauge = str(leak_gauge)
         self.split_extrasynaptic = bool(split_extrasynaptic)
         self.use_syn_filter = bool(use_syn_filter)
+        self.graded_inhibition_priors = bool(graded_inhibition_priors)
         cond_scale = 2.0 if self.dimensionless else 1.0
         self.Neuron = neuronLayer(
-            neuronSize, NeuronList, dimensionless=self.dimensionless, leak_gauge=self.leak_gauge
+            neuronSize,
+            NeuronList,
+            dimensionless=self.dimensionless,
+            leak_gauge=self.leak_gauge,
+            graded_inhibition_priors=self.graded_inhibition_priors,
         )
         self.synapse = synapseLayer(
             synapseList,
@@ -1814,6 +1879,7 @@ class NematodeForStep(PyroModule):
             tau_mod_prior_std=tau_mod_prior_std,
             genotype_conditioned=genotype_conditioned,
             fix_wired_mut=fix_wired_mut,
+            graded_inhibition_priors=self.graded_inhibition_priors,
         )
         # Optogenetic Chrimson cation-channel conductance (nS, or dimensionless kappa=g/G when dimensionless=True)
         self.stim_e_rev = 0.0
@@ -1994,6 +2060,7 @@ class RecurrentNematode(PyroModule):
         num_worms: int = 0,
         strain_obs_calib: bool = False,
         ssm_prestim_physics: bool = True,
+        wide_kinetics_priors: bool = False,
     ):
         super().__init__()
         self.model = model
@@ -2029,7 +2096,14 @@ class RecurrentNematode(PyroModule):
         self.register_buffer("_dev_ref", torch.tensor(0.0))
         neuron_size = getattr(model, "neuronSize", 300)
         self.per_neuron_kinetics = bool(per_neuron_kinetics)
-        self.gcamp = CalciumGCaMPLayer(neuron_size, per_neuron_kinetics=self.per_neuron_kinetics)
+        self.graded_inhibition_priors = bool(getattr(model, "graded_inhibition_priors", False))
+        self.wide_kinetics_priors = bool(wide_kinetics_priors)
+        self.gcamp = CalciumGCaMPLayer(
+            neuron_size,
+            per_neuron_kinetics=self.per_neuron_kinetics,
+            graded_inhibition_priors=self.graded_inhibition_priors,
+            wide_kinetics_priors=self.wide_kinetics_priors,
+        )
         self.prestim_encoder = (
             CausalPreStimEncoder(neuron_size, rank=self.prestim_rank, oscillatory=self.prestim_oscillatory)
             if self.use_prestim_encoder
@@ -2095,7 +2169,8 @@ class RecurrentNematode(PyroModule):
             neuron_cache = self.model.Neuron.conductance.build_step_cache(dt=dt_sim) if use_step_cache else None
             has_sensory = (not use_step_cache) or len(getattr(self.model.Neuron, "_neuron_List", {})) > 0
         else:
-            e_rest = torch.full((1, n_neurons), -0.065, device=stim_input.device, dtype=stim_input.dtype)
+            v_rest_default = -0.045 if getattr(self, "graded_inhibition_priors", False) else -0.065
+            e_rest = torch.full((1, n_neurons), v_rest_default, device=stim_input.device, dtype=stim_input.dtype)
             neuron_cache = None
             has_sensory = False
 
@@ -2866,9 +2941,18 @@ def _normalize_neuron_name(name: str) -> str:
     return s
 
 
-def _nt_to_reversal_prior(nt_str: str, wide_amp_priors: bool = False) -> Tuple[float, float]:
+def _nt_to_reversal_prior(
+    nt_str: str,
+    wide_amp_priors: bool = False,
+    graded_inhibition_priors: bool = False,
+) -> Tuple[float, float]:
     """Map neurotransmitter annotation to chemical synapse reversal potential prior (Volts)."""
     nt = str(nt_str).strip()
+    if graded_inhibition_priors:
+        if "GABA" in nt:
+            return -0.080, 0.018
+        # Polarity-symmetric around C. elegans graded rest (-45 mV), spanning Cl- and cation channels.
+        return -0.045, 0.035
     if "GABA" in nt:
         return -0.075, 0.015
     if "Acetylcholine" in nt:
@@ -2971,6 +3055,7 @@ def readConnectome(
     shuffle_seed: Optional[int] = None,
     shuffle_disjoint: bool = False,
     fix_wired_mut: bool = False,
+    graded_inhibition_priors: bool = False,
 ):
     """Build C. elegans connectome step model aligned to the 300 canonical neuron IDs.
 
@@ -3031,6 +3116,7 @@ def readConnectome(
             loc_v, scale_v = _nt_to_reversal_prior(
                 nt_lookup.get((origin, target), "unknown"),
                 wide_amp_priors=wide_amp_priors,
+                graded_inhibition_priors=graded_inhibition_priors,
             )
             wicks_erev_loc.append(loc_v)
             wicks_erev_scale.append(scale_v)
@@ -3135,6 +3221,7 @@ def readConnectome(
             tau_mod_prior_std=tau_mod_prior_std,
             genotype_conditioned=genotype_conditioned,
             fix_wired_mut=fix_wired_mut,
+            graded_inhibition_priors=graded_inhibition_priors,
         )
     model.register_buffer("sensory_mask", torch.from_numpy(sensory_mask))
     return model

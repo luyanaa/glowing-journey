@@ -181,7 +181,15 @@ def compute_predictive_calibration_metrics(
     )
 
 
-def _save_snapshot(snapshot_path: str, model, guide, epoch: int, *, observer_config=None) -> None:
+def _save_snapshot(
+    snapshot_path: str,
+    model,
+    guide,
+    epoch: int,
+    *,
+    observer_config=None,
+    model_config=None,
+) -> None:
     target_model = model.module if hasattr(model, "module") else model
     snapshot = {
         "MODEL_STATE": target_model.state_dict(),
@@ -191,6 +199,8 @@ def _save_snapshot(snapshot_path: str, model, guide, epoch: int, *, observer_con
     }
     if observer_config is not None:
         snapshot["OBSERVER_CONFIG"] = dict(observer_config)
+    if model_config is not None:
+        snapshot["MODEL_CONFIG"] = dict(model_config)
     torch.save(snapshot, snapshot_path)
     print(f"Epoch {epoch} | Training snapshot saved at {snapshot_path}")
 

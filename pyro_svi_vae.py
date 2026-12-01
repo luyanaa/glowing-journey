@@ -602,6 +602,10 @@ def main() -> None:
                         help="Relative likelihood weight on direct stimulus targets")
     parser.add_argument("--per-neuron-kinetics", action="store_true",
                         help="Learn per-neuron tau_ca and k_off (hierarchical around v3 global values)")
+    parser.add_argument("--wide-kinetics-priors", action="store_true",
+                        help="Use wide GCaMP/Ca2+ kinetics priors (tau_ca~2.5s, k_off~0.25/s, k_on~0.25) covering fast & slow neurons")
+    parser.add_argument("--graded-inhibition-priors", action="store_true",
+                        help="Use C. elegans graded rest (-45 mV), polarity-symmetric Glu/ACh E_rev, and shifted v_th_ca window")
     parser.add_argument("--per-edge-release", action="store_true",
                         help="Learn per-edge V_rest/V_slope residuals on top of per-neuron release values")
     parser.add_argument("--per-neuron-stim-gain", action="store_true",
@@ -721,6 +725,14 @@ def main() -> None:
         "clamp_unit_leak": args.clamp_unit_leak,
         "ssm_prestim_physics": not args.no_ssm_prestim_physics,
     } if observer else None
+    model_config = (
+        {
+            "graded_inhibition_priors": bool(args.graded_inhibition_priors),
+            "wide_kinetics_priors": bool(args.wide_kinetics_priors),
+        }
+        if (args.graded_inhibition_priors or args.wide_kinetics_priors)
+        else None
+    )
 
     pyro.clear_param_store()
     np.random.seed(args.seed)
@@ -895,6 +907,7 @@ def main() -> None:
         tau_mod_prior_std=args.tau_mod_prior_std,
         shuffle_seed=args.shuffle_connectome,
         shuffle_disjoint=args.shuffle_disjoint,
+        graded_inhibition_priors=args.graded_inhibition_priors,
     )
     step_model.Neuron.conductance.clamp_unit_leak = args.clamp_unit_leak
     if args.shuffle_connectome is not None and not args.use_model_adj_for_supervision:
@@ -938,6 +951,7 @@ def main() -> None:
         worm_latent_dim=args.worm_latent_dim,
         num_worms=num_train_worms,
         ssm_prestim_physics=not args.no_ssm_prestim_physics,
+        wide_kinetics_priors=args.wide_kinetics_priors,
     )
     model = vae.VAElegans(
         rec_model,
@@ -948,6 +962,9 @@ def main() -> None:
     ).to(device)
     if args.init_from:
         snap = torch.load(args.init_from, map_location=device, weights_only=False)
+        init_mc = snap.get("MODEL_CONFIG", {})
+        if "graded_inhibition_priors" in init_mc and bool(init_mc["graded_inhibition_priors"]) != bool(args.graded_inhibition_priors):
+            raise ValueError("warm start graded_inhibition_priors does not match CLI flag")
         state = snap["MODEL_STATE"]
         skipped, missing, unexpected = _load_compatible_state_dict(model, state)
         if observer and args.freeze_non_prestim and args.heterogeneous_leak_gauge:
@@ -1102,7 +1119,7 @@ def main() -> None:
                 )
                 print(f"  Test | {format_eval_summary(test_metrics)}")
             _save_snapshot(os.path.join(args.snapshot_dir, f"vae_epoch_{epoch+1}.pt"), model, model.guide,
-                           epoch + 1, observer_config=observer_config)
+                           epoch + 1, observer_config=observer_config, model_config=model_config)
             metrics_path = os.path.join(args.snapshot_dir, f"metrics_epoch_{epoch+1}.json")
             with open(metrics_path, "w") as mf:
                 json.dump({"epoch": epoch + 1, "elbo_per_obs": avg_loss, "aux_loss": avg_aux if use_aux else 0.0,

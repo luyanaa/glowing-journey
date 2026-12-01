@@ -72,6 +72,8 @@ def main() -> None:
     p.add_argument("--shuffle-seeds", default="7,8,9")
     p.add_argument("--shuffle-train-seed", default=42, type=int)
     p.add_argument("--per-neuron-kinetics", action="store_true")
+    p.add_argument("--wide-kinetics-priors", action="store_true")
+    p.add_argument("--graded-inhibition-priors", action="store_true")
     p.add_argument("--per-edge-release", action="store_true")
     p.add_argument("--per-neuron-stim-gain", action="store_true")
     p.add_argument("--wide-amp-priors", action="store_true")
@@ -182,6 +184,10 @@ def main() -> None:
                 cmd.append("--causal-preprocess")
             if args.per_neuron_kinetics:
                 cmd.append("--per-neuron-kinetics")
+            if args.wide_kinetics_priors:
+                cmd.append("--wide-kinetics-priors")
+            if args.graded_inhibition_priors:
+                cmd.append("--graded-inhibition-priors")
             if args.per_edge_release:
                 cmd.append("--per-edge-release")
             if args.per_neuron_stim_gain:
@@ -291,6 +297,10 @@ def main() -> None:
                 eval_cmd.append("--no-prestim-encoder")
             if args.per_neuron_kinetics:
                 eval_cmd.append("--per-neuron-kinetics")
+            if args.wide_kinetics_priors:
+                eval_cmd.append("--wide-kinetics-priors")
+            if args.graded_inhibition_priors:
+                eval_cmd.append("--graded-inhibition-priors")
             if args.per_edge_release:
                 eval_cmd.append("--per-edge-release")
             if args.per_neuron_stim_gain:

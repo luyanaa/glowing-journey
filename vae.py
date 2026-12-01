@@ -60,6 +60,7 @@ class Encoder(PyroModule):
         e_rev_prior: Optional[torch.Tensor] = None,
         wide_amp_priors: bool = False,
         evoked_syn_priors: bool = False,
+        graded_inhibition_priors: bool = False,
     ):
         super().__init__()
         self.neuron_dim = int(neuron_dim)
@@ -67,11 +68,13 @@ class Encoder(PyroModule):
         self.gap_dim = int(gap_dim)
         self.wide_amp_priors = bool(wide_amp_priors)
         self.evoked_syn_priors = bool(evoked_syn_priors)
+        self.graded_inhibition_priors = bool(graded_inhibition_priors)
 
         if e_rev_prior is not None and self.wicks_dim > 0:
             e_prior = torch.as_tensor(e_rev_prior, dtype=torch.float32).detach().clone().reshape(self.wicks_dim)
         else:
-            e_prior = torch.full((self.wicks_dim,), -0.025, dtype=torch.float32)
+            default_erev = -0.045 if self.graded_inhibition_priors else -0.025
+            e_prior = torch.full((self.wicks_dim,), default_erev, dtype=torch.float32)
         self.register_buffer("e_rev_prior", e_prior)
 
         # Neuron + presynaptic release params: E, log G, log C, wicks.V_rest, log wicks.V_slope -> 5 loc + 5 scale
@@ -96,11 +99,12 @@ class Encoder(PyroModule):
 
         # Pool across batch so global connectome variational parameters match (D,) shapes
         neuron_raw = self.neuron(x).mean(dim=0).view(10, self.neuron_dim)
-        v_rest_center = -0.042
+        e_center = -0.045 if self.graded_inhibition_priors else -0.065
+        v_rest_center = -0.032 if self.graded_inhibition_priors else -0.042
         v_slope_center = math.log(0.008) if self.evoked_syn_priors else math.log(0.015)
         neuron_loc = torch.stack(
             [
-                -0.065 + 0.02 * torch.tanh(neuron_raw[0]),
+                e_center + 0.02 * torch.tanh(neuron_raw[0]),
                 math.log(0.5) + 0.8 * torch.tanh(neuron_raw[1]),
                 math.log(0.05) + 0.8 * torch.tanh(neuron_raw[2]),
                 v_rest_center + 0.02 * torch.tanh(neuron_raw[3]),
@@ -224,10 +228,14 @@ class VAEGuide(PyroModule):
         strain_obs_calib: bool = False,
         worm_latent_dim: int = 0,
         num_worms: int = 0,
+        graded_inhibition_priors: bool = False,
+        wide_kinetics_priors: bool = False,
     ):
         super().__init__()
         self.wide_amp_priors = bool(wide_amp_priors)
         self.evoked_syn_priors = bool(evoked_syn_priors)
+        self.graded_inhibition_priors = bool(graded_inhibition_priors)
+        self.wide_kinetics_priors = bool(wide_kinetics_priors)
         self.direct_global_guide = bool(direct_global_guide)
         self.dimensionless = bool(dimensionless)
         self.leak_gauge = str(leak_gauge)
@@ -262,7 +270,8 @@ class VAEGuide(PyroModule):
         if e_rev_prior is not None and self.wicks_dim > 0:
             e_prior = torch.as_tensor(e_rev_prior, dtype=torch.float32).detach().clone().reshape(self.wicks_dim)
         else:
-            e_prior = torch.full((self.wicks_dim,), -0.025, dtype=torch.float32)
+            default_erev = -0.045 if self.graded_inhibition_priors else -0.025
+            e_prior = torch.full((self.wicks_dim,), default_erev, dtype=torch.float32)
         self.register_buffer("e_rev_prior", e_prior)
 
         self.register_buffer("_has_amortized_post", torch.tensor(False, dtype=torch.bool))
@@ -329,6 +338,7 @@ class VAEGuide(PyroModule):
                 e_rev_prior=e_rev_prior,
                 wide_amp_priors=self.wide_amp_priors,
                 evoked_syn_priors=self.evoked_syn_priors,
+                graded_inhibition_priors=self.graded_inhibition_priors,
             )
             # Amortized posterior EMA for open-loop evaluation when y is withheld (y=None)
             self.register_buffer("_ema_neuron_loc", torch.zeros(5, self.neuron_dim))
@@ -412,32 +422,39 @@ class VAEGuide(PyroModule):
         self.obs_sigma_scale = PyroParam(torch.tensor(0.2), constraint=constraints.positive)
 
         # Unconstrained logit params mapped into (V_TH_CA_LOW, V_TH_CA_HIGH)
-        self.v_th_ca_loc = PyroParam(torch.tensor(-0.05))
+        v_th_init = 0.0 if self.graded_inhibition_priors else -0.05
+        self.v_th_ca_loc = PyroParam(torch.tensor(v_th_init))
         self.v_th_ca_scale = PyroParam(torch.tensor(0.3), constraint=constraints.positive)
         self.v_slope_ca_loc = PyroParam(torch.tensor(math.log(0.008)))
         self.v_slope_ca_scale = PyroParam(torch.tensor(0.15), constraint=constraints.positive)
         self.alpha_ca_loc = PyroParam(torch.tensor(math.log(2.5)))
         self.alpha_ca_scale = PyroParam(torch.tensor(0.2), constraint=constraints.positive)
-        self.k_on_loc = PyroParam(torch.tensor(math.log(0.06)))
-        self.k_on_scale = PyroParam(torch.tensor(0.2), constraint=constraints.positive)
+        k_on_init = math.log(0.25) if self.wide_kinetics_priors else math.log(0.06)
+        k_on_scale_init = 0.30 if self.wide_kinetics_priors else 0.2
+        self.k_on_loc = PyroParam(torch.tensor(k_on_init))
+        self.k_on_scale = PyroParam(torch.tensor(k_on_scale_init), constraint=constraints.positive)
+        tau_ca_init = math.log(2.5) if self.wide_kinetics_priors else math.log(7.0)
+        k_off_init = math.log(0.25) if self.wide_kinetics_priors else math.log(0.045)
         if self.per_neuron_kinetics:
+            kin_scale_init = 0.50 if self.wide_kinetics_priors else 0.35
             self.tau_ca_loc = PyroParam(
-                torch.full((self.neuron_dim,), math.log(7.0))
+                torch.full((self.neuron_dim,), tau_ca_init)
             )
             self.tau_ca_scale = PyroParam(
-                torch.full((self.neuron_dim,), 0.35), constraint=constraints.positive
+                torch.full((self.neuron_dim,), kin_scale_init), constraint=constraints.positive
             )
             self.k_off_loc = PyroParam(
-                torch.full((self.neuron_dim,), math.log(0.045))
+                torch.full((self.neuron_dim,), k_off_init)
             )
             self.k_off_scale = PyroParam(
-                torch.full((self.neuron_dim,), 0.35), constraint=constraints.positive
+                torch.full((self.neuron_dim,), kin_scale_init), constraint=constraints.positive
             )
         else:
-            self.tau_ca_loc = PyroParam(torch.tensor(math.log(7.0)))
-            self.tau_ca_scale = PyroParam(torch.tensor(0.2), constraint=constraints.positive)
-            self.k_off_loc = PyroParam(torch.tensor(math.log(0.045)))
-            self.k_off_scale = PyroParam(torch.tensor(0.2), constraint=constraints.positive)
+            kin_scale_init = 0.35 if self.wide_kinetics_priors else 0.2
+            self.tau_ca_loc = PyroParam(torch.tensor(tau_ca_init))
+            self.tau_ca_scale = PyroParam(torch.tensor(kin_scale_init), constraint=constraints.positive)
+            self.k_off_loc = PyroParam(torch.tensor(k_off_init))
+            self.k_off_scale = PyroParam(torch.tensor(kin_scale_init), constraint=constraints.positive)
 
         if self.per_neuron_stim_gain:
             stim_vec_scale = 0.35 if self.wide_amp_priors else 0.3
@@ -477,12 +494,14 @@ class VAEGuide(PyroModule):
         return math.log(0.015 * (2.0 if self.dimensionless else 1.0)) + 1.5 * self.gap_g_syn_global_z + 3.0 * self.gap_g_syn_z
 
     def _direct_global_params(self):
+        e_center = -0.045 if self.graded_inhibition_priors else -0.065
+        v_rest_center = -0.032 if self.graded_inhibition_priors else -0.042
         neuron_loc = torch.stack(
             [
-                -0.065 + 0.01 * self.neuron_E_z,
+                e_center + 0.01 * self.neuron_E_z,
                 self.neuron_G_loc,
                 self.neuron_C_loc,
-                -0.042 + 0.01 * self.wicks_V_rest_z,
+                v_rest_center + 0.01 * self.wicks_V_rest_z,
                 self.wicks_V_slope_loc,
             ],
             dim=0,
@@ -830,6 +849,12 @@ class VAElegans(PyroModule):
         evoked_syn_priors = bool(
             getattr(getattr(model, "model", None), "evoked_syn_priors", False)
         )
+        graded_inhibition_priors = bool(
+            getattr(getattr(model, "model", None), "graded_inhibition_priors", False)
+        )
+        wide_kinetics_priors = bool(
+            getattr(getattr(model, "gcamp", None), "wide_kinetics_priors", False)
+        )
         use_prestim_encoder = bool(getattr(model, "use_prestim_encoder", False))
         pre_vols = int(getattr(model, "pre_vols", 10))
         prestim_rank = int(getattr(model, "prestim_rank", 16))
@@ -897,6 +922,8 @@ class VAElegans(PyroModule):
             strain_obs_calib=strain_obs_calib,
             worm_latent_dim=worm_latent_dim,
             num_worms=num_worms,
+            graded_inhibition_priors=graded_inhibition_priors,
+            wide_kinetics_priors=wide_kinetics_priors,
         )
         # Non-module reference prevents duplicate Pyro/PyTorch state_dict registration of latent_ssm
         object.__setattr__(self.guide, "_latent_ssm_ref", ssm_mod)
@@ -909,6 +936,8 @@ class VAElegans(PyroModule):
         self.per_neuron_stim_gain = per_neuron_stim_gain
         self.wide_amp_priors = wide_amp_priors
         self.evoked_syn_priors = evoked_syn_priors
+        self.graded_inhibition_priors = graded_inhibition_priors
+        self.wide_kinetics_priors = wide_kinetics_priors
 
     @property
     def encoder(self) -> Encoder:

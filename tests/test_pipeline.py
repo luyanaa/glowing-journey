@@ -3595,3 +3595,131 @@ def test_online_ttt_batched_zero_shot_and_cached_basis():
     assert r_single["n_trials"] == r_batched["n_trials"] == b
     assert r_single["learning_curve"]["k=0"]["n_trials"] == r_batched["learning_curve"]["k=0"]["n_trials"]
     assert abs(r_single["overall_metrics"]["post_inlier_r2"] - r_batched["overall_metrics"]["post_inlier_r2"]) < 1e-2
+
+
+def test_graded_inhibition_priors_produce_symmetric_inhibitory_response():
+    """Graded-inhibition priors center rest at -45 mV and give balanced inhibitory vs excitatory ΔF/F0."""
+    import warnings
+    from pyro.infer import SVI, Trace_ELBO
+
+    pyro.clear_param_store()
+    n = 3
+    # 0 -> 1 inhibitory (-80 mV), 0 -> 2 excitatory (0 mV)
+    syn_list = {
+        "General": ([], [], []),
+        "Wicks": ([0, 0], [1, 2], [1.0, 1.0], [-0.080, 0.0], [0.018, 0.018]),
+        "Generic": ([], [], []),
+    }
+    step = c302.NematodeForStep(
+        n, {}, syn_list,
+        evoked_syn_priors=True,
+        dimensionless=True,
+        graded_inhibition_priors=True,
+    )
+    rec = c302.RecurrentNematode(
+        step, dt_obs=0.5, substeps=4, use_prestim_encoder=False, pre_vols=4,
+    )
+    assert -0.055 < float(rec.gcamp.v_th_ca.item()) < 0.005
+    vm = vae.VAElegans(rec, n, 2, 0, direct_global_guide=True)
+    assert abs(float(vm.guide._direct_global_params()[0][0, 0].item()) - (-0.045)) < 1e-5
+    assert abs(float(rec.gcamp.logit_to_v_th_ca(vm.guide.v_th_ca_loc, low=-0.055, high=0.005).item()) - (-0.025)) < 1e-5
+
+    # Condition on clean graded-rest operating point and depolarize neuron 0
+    ps_cond = {
+        "decoder.model.Neuron.conductance.E": torch.full((n,), -0.045),
+        "decoder.model.Neuron.conductance.C": torch.full((n,), 0.10),
+        "decoder.model.synapse.wicks.g_max": torch.tensor([0.5, 0.5]),
+        "decoder.model.synapse.wicks.V_rest": torch.full((n,), -0.032),
+        "decoder.model.synapse.wicks.V_slope": torch.full((n,), 0.008),
+        "decoder.model.synapse.wicks.E_rev": torch.tensor([-0.080, 0.0]),
+        "decoder.model.stim_gain": torch.tensor(3.0),
+        "decoder.gcamp.v_th_ca_logit": torch.tensor(0.0),
+        "decoder.gcamp.v_slope_ca": torch.tensor(0.008),
+        "decoder.gcamp.alpha_ca": torch.tensor(2.5),
+        "decoder.gcamp.tau_ca": torch.tensor(2.5),
+        "decoder.gcamp.k_on": torch.tensor(0.25),
+        "decoder.gcamp.k_off": torch.tensor(0.25),
+        "decoder.gcamp.gain": torch.ones(n),
+        "decoder.gcamp.offset": torch.zeros(n),
+    }
+    stim = torch.zeros(1, 20, n)
+    stim[:, 4:8, 0] = 1.0
+    with torch.no_grad(), vm.decoder._pyro_context, pyro.poutine.condition(data=ps_cond):
+        y_out, v_traj, _ = rec._rollout(stim, None, 0.5, return_trajectories=True)
+    assert abs(float(v_traj[0, 3, 1].item()) - (-0.045)) < 0.005
+    dv1_min = float((v_traj[0, 4:, 1] - v_traj[0, 3, 1]).min().item())
+    y1_min = float(y_out[0, 4:, 1].min().item())
+    y2_max = float(y_out[0, 4:, 2].max().item())
+    assert dv1_min < -0.002
+    assert y1_min < -0.02
+    assert y2_max > 0.02
+    assert abs(y1_min) / max(y2_max, 1e-6) >= 0.10
+
+    y_obs = torch.zeros(1, 20, n)
+    mask = torch.ones(1, 20, n, dtype=torch.bool)
+    noise = torch.full((1, n), 0.1)
+    with warnings.catch_warnings(record=True) as w_rec:
+        warnings.simplefilter("always")
+        svi = SVI(vm, vm.guide, pyro.optim.ClippedAdam({"lr": 1e-3}), Trace_ELBO())
+        loss = svi.step(ExternalInput=stim, mask=mask, y=y_obs, noise_scale=noise)
+        assert np.isfinite(loss)
+    mismatch_w = [str(w.message) for w in w_rec if "Found non-auxiliary vars" in str(w.message) or "not in guide" in str(w.message)]
+    assert not mismatch_w, f"Pyro site mismatch warnings: {mismatch_w}"
+
+
+def test_wide_kinetics_priors_enable_fast_and_slow_peaks(tmp_path):
+    """Wide per-neuron kinetics priors allow fast (<3.5s) and slow (>6.5s) peaks and persist MODEL_CONFIG."""
+    from pyro.infer import SVI, Trace_ELBO
+    from pyro_svi_c302 import _save_snapshot
+
+    pyro.clear_param_store()
+    n = 2
+    gcamp = c302.CalciumGCaMPLayer(
+        n, per_neuron_kinetics=True, graded_inhibition_priors=True, wide_kinetics_priors=True,
+    )
+    dt = 0.25
+    n_t = 48  # 12 seconds
+    t = torch.arange(n_t, dtype=torch.float32) * dt
+    # 1.5s depolarizing pulse starting at t=0
+    dv = 0.015 * torch.exp(-t / 1.5) * (1.0 - torch.exp(-t / 0.25)) * 1.6
+    v_seq = (-0.045 + dv).unsqueeze(-1).expand(n_t, n)
+
+    ps_kin = {
+        "v_th_ca_logit": torch.tensor(0.0),  # -25 mV
+        "v_slope_ca": torch.tensor(0.008),
+        "alpha_ca": torch.tensor(2.5),
+        "k_on": torch.tensor(0.06),
+        "tau_ca": torch.tensor([0.8, 7.0]),
+        "k_off": torch.tensor([0.8, 0.05]),
+        "gain": torch.ones(n),
+        "offset": torch.zeros(n),
+    }
+    with torch.no_grad():
+        resp = pyro.poutine.condition(gcamp, data=ps_kin)(v_seq, dt=dt)
+    t_peak_fast = float(torch.argmax(resp[:, 0]).item()) * dt
+    t_peak_slow = float(torch.argmax(resp[:, 1]).item()) * dt
+    assert t_peak_fast < 3.5
+    assert t_peak_slow > 6.5
+
+    syn_list = {"General": ([], [], []), "Wicks": ([0], [1], [1.0], [-0.045], [0.035]), "Generic": ([], [], [])}
+    step = c302.NematodeForStep(n, {}, syn_list, dimensionless=True, graded_inhibition_priors=True)
+    rec = c302.RecurrentNematode(
+        step, dt_obs=0.5, substeps=2, use_prestim_encoder=False, pre_vols=4,
+        per_neuron_kinetics=True, wide_kinetics_priors=True,
+    )
+    vm = vae.VAElegans(rec, n, 1, 0, direct_global_guide=True)
+    stim = torch.zeros(1, 10, n)
+    stim[:, 4:6, 0] = 1.0
+    y_obs = torch.zeros(1, 10, n)
+    mask = torch.ones(1, 10, n, dtype=torch.bool)
+    noise = torch.full((1, n), 0.1)
+    svi = SVI(vm, vm.guide, pyro.optim.ClippedAdam({"lr": 1e-3}), Trace_ELBO())
+    loss = svi.step(ExternalInput=stim, mask=mask, y=y_obs, noise_scale=noise)
+    assert np.isfinite(loss)
+
+    ckpt_path = tmp_path / "p9a_test.pt"
+    mc = {"graded_inhibition_priors": True, "wide_kinetics_priors": True}
+    _save_snapshot(str(ckpt_path), vm, vm.guide, 1, model_config=mc)
+    snap = torch.load(str(ckpt_path), map_location="cpu", weights_only=False)
+    assert snap["MODEL_CONFIG"] == mc
+
