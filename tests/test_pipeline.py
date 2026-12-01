@@ -3723,3 +3723,67 @@ def test_wide_kinetics_priors_enable_fast_and_slow_peaks(tmp_path):
     snap = torch.load(str(ckpt_path), map_location="cpu", weights_only=False)
     assert snap["MODEL_CONFIG"] == mc
 
+
+def test_p9bc_evoked_aux_modes_and_connectome_lr_scale():
+    """Pre-stim baseline modes, extended evoked kernel window, extrasyn union adj, and per-param LR scaling work cleanly."""
+    from pyro.infer import SVI, Trace_ELBO
+    from pyro_svi_vae import _is_observer_param_name, _prestim_baseline_torch, compute_evoked_kernel_aux_loss
+
+    pyro.clear_param_store()
+    # 1) Test linear, mean, and last_k baseline modes on drifting pre-stim traces
+    y = torch.arange(12, dtype=torch.float32).view(1, 12, 1).expand(2, 12, 3).clone()
+    mask = torch.ones_like(y, dtype=torch.bool)
+    mask[1, 4:, 0] = False  # trailing pre_vols all masked -> last_k falls back to mean
+    b_lin = _prestim_baseline_torch(y, mask, pre_vols=8, mode="linear")
+    b_mean = _prestim_baseline_torch(y, mask, pre_vols=8, mode="mean")
+    b_last = _prestim_baseline_torch(y, mask, pre_vols=8, mode="last_k", last_k=4)
+    assert torch.allclose(b_lin[0, -1, 0], torch.tensor(11.0), atol=1e-4)
+    assert torch.allclose(b_mean[0, -1, 0], torch.tensor(3.5), atol=1e-4)
+    assert torch.allclose(b_last[0, -1, 0], torch.tensor(5.5), atol=1e-4)
+    assert torch.allclose(b_last[1, -1, 0], b_mean[1, -1, 0], atol=1e-4)
+
+    # 2) Test extended evoked_window_vols=32 and extrasyn union adjacency in compute_evoked_kernel_aux_loss
+    n = 4
+    t = 40
+    stim = torch.zeros(2, t, n)
+    stim[:, 8:10, 0] = 1.0
+    yp_s = torch.randn(2, t, n, requires_grad=True)
+    yp_0 = torch.zeros(2, t, n)
+    yt = torch.randn(2, t, n)
+    m = torch.ones(2, t, n, dtype=torch.bool)
+    adj_union = torch.tensor([[0, 1, 1, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]], dtype=torch.float32)
+    for bmode in ("linear", "mean", "last_k"):
+        kl, dl = compute_evoked_kernel_aux_loss(
+            yp_s, yp_0, yt, m, stim, adj_union, pre_vols=8, evoked_window_vols=32, baseline_mode=bmode
+        )
+        assert torch.isfinite(kl) and torch.isfinite(dl)
+        assert kl.requires_grad
+
+    # 3) Test ClippedAdam with callable per-param LR splitting observer vs connectome params
+    syn_list = {"General": ([], [], []), "Wicks": ([0], [1], [1.0], [0.0], [0.01]), "Generic": ([], [], [])}
+    step = c302.NematodeForStep(n, {}, syn_list, dimensionless=True)
+    rec = c302.RecurrentNematode(
+        step, dt_obs=0.5, substeps=2, use_prestim_encoder=False, pre_vols=4,
+        use_latent_ssm=True, latent_ssm_dim=4, ssm_encoder="gru", ssm_state_observer=True,
+    )
+    vm = vae.VAElegans(rec, n, 1, 0, direct_global_guide=True)
+    assert _is_observer_param_name("decoder.latent_ssm.K_obs.weight")
+    assert not _is_observer_param_name("decoder.model.synapse.wicks.g_max")
+    seen_lrs = set()
+
+    def _lr_fn(pname: str):
+        lr_i = 1e-3 if _is_observer_param_name(pname) else 2.5e-4
+        seen_lrs.add(lr_i)
+        return {"lr": lr_i, "clip_norm": 10.0}
+
+    svi = SVI(vm, vm.guide, pyro.optim.ClippedAdam(_lr_fn), Trace_ELBO())
+    loss = svi.step(
+        ExternalInput=stim[:, :10, :],
+        mask=m[:, :10, :],
+        y=yt[:, :10, :],
+        noise_scale=torch.full((2, n), 0.1),
+    )
+    assert np.isfinite(loss)
+    assert seen_lrs == {1e-3, 2.5e-4}
+
+

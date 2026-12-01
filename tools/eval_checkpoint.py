@@ -84,17 +84,23 @@ def main() -> None:
     eff_per_neuron_kin = bool(args.per_neuron_kinetics or (tau_t is not None and tau_t.ndim >= 1))
     eff_wide_kin = bool(args.wide_kinetics_priors or model_config.get("wide_kinetics_priors", False))
     eff_graded_inh = bool(args.graded_inhibition_priors or model_config.get("graded_inhibition_priors", False))
+    eff_split_extra = bool(
+        args.split_extrasynaptic or any("extrasyn_np_gain" in k or "extrasyn_ma_gain" in k for k in ms)
+    )
+    eff_use_extra = bool(
+        args.use_extrasynaptic or eff_split_extra or any("extrasyn_gain" in k for k in ms)
+    )
 
     step = c302.readConnectome(
         os.path.join(REPO, "data/CElegansNeuronTables.xls"),
-        use_extrasynaptic=bool(args.use_extrasynaptic or args.split_extrasynaptic),
+        use_extrasynaptic=eff_use_extra,
         per_edge_release=args.per_edge_release,
         per_neuron_stim_gain=args.per_neuron_stim_gain,
         wide_amp_priors=args.wide_amp_priors,
         evoked_syn_priors=args.evoked_syn_priors,
         dimensionless=args.dimensionless_physiology,
         leak_gauge=("zero_mean_log" if args.heterogeneous_leak_gauge else "unit"),
-        split_extrasynaptic=args.split_extrasynaptic,
+        split_extrasynaptic=eff_split_extra,
         use_syn_filter=args.syn_filter,
         tau_np_prior=args.tau_np_prior,
         tau_ma_prior=args.tau_ma_prior,
@@ -190,8 +196,8 @@ def main() -> None:
         "wide_amp_priors": bool(args.wide_amp_priors),
         "evoked_syn_priors": bool(args.evoked_syn_priors),
         "direct_global_guide": bool(args.direct_global_guide),
-        "use_extrasynaptic": bool(args.use_extrasynaptic or args.split_extrasynaptic),
-        "split_extrasynaptic": bool(args.split_extrasynaptic),
+        "use_extrasynaptic": eff_use_extra,
+        "split_extrasynaptic": eff_split_extra,
         "syn_filter": bool(args.syn_filter),
         "prestim_oscillatory": bool(args.prestim_oscillatory),
         "dimensionless_physiology": bool(args.dimensionless_physiology),

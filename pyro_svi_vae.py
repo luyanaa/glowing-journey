@@ -79,8 +79,14 @@ def reweight_hop1_noise(
     return noise * factor
 
 
-def _prestim_baseline_torch(y: torch.Tensor, mask: torch.Tensor, pre_vols: int) -> torch.Tensor:
-    """Differentiable causal pre-stim linear extrapolation baseline per (B, N)."""
+def _prestim_baseline_torch(
+    y: torch.Tensor,
+    mask: torch.Tensor,
+    pre_vols: int,
+    mode: str = "linear",
+    last_k: int = 4,
+) -> torch.Tensor:
+    """Differentiable causal pre-stim baseline (linear extrapolation, full mean, or trailing last_k mean)."""
     t0 = max(1, min(int(pre_vols), y.shape[1]))
     n_t = y.shape[1]
     w = mask[:, :t0, :].to(dtype=y.dtype)
@@ -88,6 +94,17 @@ def _prestim_baseline_torch(y: torch.Tensor, mask: torch.Tensor, pre_vols: int) 
     pre_t = torch.arange(t0, device=y.device, dtype=y.dtype).view(1, t0, 1)
     mean_t = (w * pre_t).sum(dim=1) / denom
     mean_y = (w * y[:, :t0, :]).sum(dim=1) / denom
+    if mode == "mean":
+        return mean_y.unsqueeze(1).expand(-1, n_t, -1)
+    if mode == "last_k":
+        k = max(1, min(int(last_k), t0))
+        w_k = w[:, t0 - k:t0, :]
+        cnt_k = w_k.sum(dim=1)
+        last_mean = (w_k * y[:, t0 - k:t0, :]).sum(dim=1) / torch.clamp(cnt_k, min=1.0)
+        last_mean = torch.where(cnt_k > 0, last_mean, mean_y)
+        return last_mean.unsqueeze(1).expand(-1, n_t, -1)
+    if mode != "linear":
+        raise ValueError(f"Unknown evoked baseline mode={mode!r}; expected 'linear', 'mean', or 'last_k'.")
     cov = (w * (pre_t - mean_t.unsqueeze(1)) * (y[:, :t0, :] - mean_y.unsqueeze(1))).sum(dim=1)
     var = (w * (pre_t - mean_t.unsqueeze(1)) ** 2).sum(dim=1)
     slope = torch.where(var > 1e-8, cov / torch.clamp(var, min=1e-12), torch.zeros_like(var))
@@ -105,6 +122,7 @@ def compute_evoked_kernel_aux_loss(
     adjacency: torch.Tensor,
     pre_vols: int = 10,
     evoked_window_vols: int = 16,
+    baseline_mode: str = "linear",
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Compute differentiable pair-level 1-hop evoked kernel & temporal-derivative losses.
 
@@ -118,7 +136,7 @@ def compute_evoked_kernel_aux_loss(
     if t1 <= t0 + 1:
         return zero, zero
 
-    baseline = _prestim_baseline_torch(y_true, obs_mask, pre_vols)
+    baseline = _prestim_baseline_torch(y_true, obs_mask, pre_vols, mode=baseline_mode)
     yt_ev = (y_true - baseline)[:, t0:t1, :]
     yp_ev = (y_pred_stim - y_pred_zero)[:, t0:t1, :]
     valid = obs_mask[:, t0:t1, :].bool()
@@ -172,6 +190,8 @@ def _aux_kernel_step(
     kernel_w: float,
     dyn_w: float,
     drift_gate: torch.Tensor | None = None,
+    evoked_window_vols: int = 16,
+    baseline_mode: str = "linear",
 ) -> float:
     """Single optimization step on differentiable paired-counterfactual kernel/dynamics auxiliary loss."""
     aux_opt.zero_grad()
@@ -207,7 +227,15 @@ def _aux_kernel_step(
 
     out = pyro.condition(model, data=ps)(**stacked_kw)
     k_loss, d_loss = compute_evoked_kernel_aux_loss(
-        out[:B], out[B:], y, mask, stim, adj_t, pre_vols=pre_vols
+        out[:B],
+        out[B:],
+        y,
+        mask,
+        stim,
+        adj_t,
+        pre_vols=pre_vols,
+        evoked_window_vols=evoked_window_vols,
+        baseline_mode=baseline_mode,
     )
     tot = float(kernel_w) * k_loss + float(dyn_w) * d_loss
     if tot.requires_grad:
@@ -399,6 +427,8 @@ def _aux_combined_step(
     overshoot_w: float,
     drift_gate=None,
     worm_id=None,
+    evoked_window_vols: int = 16,
+    baseline_mode: str = "linear",
 ) -> float:
     """Single fused optimization step covering kernel, dynamics, multi-horizon rollout, and overshooting losses."""
     aux_opt.zero_grad()
@@ -451,7 +481,15 @@ def _aux_combined_step(
     z_post_stim = roll_out[3][:B] if (has_ssm and len(roll_out) > 3 and roll_out[3] is not None) else None
 
     k_loss, d_loss = compute_evoked_kernel_aux_loss(
-        y_stim, y_zero, y, mask, stim, adj_t, pre_vols=pre_vols
+        y_stim,
+        y_zero,
+        y,
+        mask,
+        stim,
+        adj_t,
+        pre_vols=pre_vols,
+        evoked_window_vols=evoked_window_vols,
+        baseline_mode=baseline_mode,
     )
     tot = float(kernel_w) * k_loss + float(dyn_w) * d_loss
     if float(rollout_w) > 0.0:
@@ -535,21 +573,25 @@ def _set_edge_only_trainable(module, edge_only: bool):
             param.requires_grad_(True)
 
 
+def _is_observer_param_name(name: str, train_obs_sigma: bool = True) -> bool:
+    """Return True if parameter belongs to causal pre-stim/SSM observer, worm latent, or obs_sigma."""
+    return (
+        ("prestim_encoder" in name)
+        or ("prestim_q" in name)
+        or ("latent_ssm" in name)
+        or ("U_chem" in name)
+        or ("U_stim" in name)
+        or ("U_gain" in name)
+        or ("worm_b" in name)
+        or (train_obs_sigma and "obs_sigma" in name)
+    )
+
+
 def _set_prestim_only_trainable(module, prestim_only: bool, train_obs_sigma: bool = True):
     """Freeze all non-prestim/non-latent-SSM parameters for Stage-2 fitting."""
     for name, param in module.named_parameters():
         if prestim_only:
-            keep = (
-                ("prestim_encoder" in name)
-                or ("prestim_q" in name)
-                or ("latent_ssm" in name)
-                or ("U_chem" in name)
-                or ("U_stim" in name)
-                or ("U_gain" in name)
-                or ("worm_b" in name)
-                or (train_obs_sigma and "obs_sigma" in name)
-            )
-            param.requires_grad_(keep)
+            param.requires_grad_(_is_observer_param_name(name, train_obs_sigma=train_obs_sigma))
         else:
             param.requires_grad_(True)
 
@@ -686,6 +728,14 @@ def main() -> None:
                         help="Auxiliary pair-level 1-hop response kernel K_ij(t) loss weight (0 disables)")
     parser.add_argument("--dynamics-loss-weight", default=0.0, type=float,
                         help="Auxiliary pair-level 1-hop temporal derivative dK_ij/dt loss weight (0 disables)")
+    parser.add_argument("--kernel-include-extrasyn", action="store_true",
+                        help="Include extrasynaptic NP+MA edges in the auxiliary kernel supervision adjacency")
+    parser.add_argument("--evoked-window-vols", default=16, type=int,
+                        help="Post-stim frames used in evoked kernel/dynamics auxiliary loss (default: 16 = 8s)")
+    parser.add_argument("--evoked-baseline-mode", choices=["linear", "mean", "last_k"], default="linear",
+                        help="Causal pre-stim baseline subtraction mode for auxiliary evoked kernel loss")
+    parser.add_argument("--connectome-lr-scale", default=1.0, type=float,
+                        help="Multiplier on learning rate for non-observer (connectome/GCaMP/extrasyn) parameters")
     parser.add_argument("--trial-split", action="store_true", help="Disable recording-level grouping in split")
     parser.add_argument("--seed", default=42, type=int, help="Training RNG seed")
     parser.add_argument("--split-seed", default=42, type=int, help="Fixed data split seed")
@@ -710,6 +760,10 @@ def main() -> None:
     args = parser.parse_args()
     if args.val_num_samples < 1:
         parser.error("--val-num-samples must be positive")
+    if args.evoked_window_vols < 2:
+        parser.error("--evoked-window-vols must be at least 2")
+    if args.connectome_lr_scale < 0.0:
+        parser.error("--connectome-lr-scale must be non-negative")
     observer = args.latent_ssm and args.ssm_state_observer
     if args.no_ssm_prestim_physics and not observer:
         parser.error("--no-ssm-prestim-physics requires --latent-ssm and --ssm-state-observer")
@@ -924,6 +978,17 @@ def main() -> None:
         sup_np_adj = step_model.synapse.np_adjacency_matrix(step_model.neuronSize)
         sup_ma_adj = step_model.synapse.ma_adjacency_matrix(step_model.neuronSize)
     adj_t = torch.as_tensor(supervision_adj, dtype=torch.float32, device=device)
+    if args.kernel_include_extrasyn and eff_extrasyn:
+        aux_adj_np = np.clip(
+            supervision_adj.astype(np.float32)
+            + sup_np_adj.astype(np.float32)
+            + sup_ma_adj.astype(np.float32),
+            0.0,
+            1.0,
+        )
+        aux_adj_t = torch.as_tensor(aux_adj_np, dtype=torch.float32, device=device)
+    else:
+        aux_adj_t = adj_t
     rec_model = c302.RecurrentNematode(
         step_model,
         dt_obs=args.dt_obs,
@@ -1002,16 +1067,33 @@ def main() -> None:
         )
     summary(model)
 
-    optim = pyro.optim.ClippedAdam({"lr": args.lr, "clip_norm": 10.0})
+    conn_lr_scale = float(args.connectome_lr_scale)
+    if conn_lr_scale != 1.0:
+        def _svi_optim_args(param_name: str):
+            lr_i = args.lr if _is_observer_param_name(param_name) else (args.lr * conn_lr_scale)
+            return {"lr": lr_i, "clip_norm": 10.0}
+
+        optim = pyro.optim.ClippedAdam(_svi_optim_args)
+    else:
+        optim = pyro.optim.ClippedAdam({"lr": args.lr, "clip_norm": 10.0})
     svi = SVI(model, model.guide, optim, Trace_ELBO())
     use_kernel_aux = (float(args.kernel_loss_weight) > 0.0) or (float(args.dynamics_loss_weight) > 0.0)
     use_rollout_aux = (float(args.rollout_loss_weight) > 0.0) or (float(args.overshoot_loss_weight) > 0.0)
     use_aux = use_kernel_aux or use_rollout_aux
-    aux_opt = (
-        torch.optim.Adam([p for p in model.parameters() if p.requires_grad], lr=args.lr * 0.5)
-        if use_aux
-        else None
-    )
+    if use_aux:
+        if conn_lr_scale != 1.0:
+            obs_params = [p for n, p in model.named_parameters() if p.requires_grad and _is_observer_param_name(n)]
+            conn_params = [p for n, p in model.named_parameters() if p.requires_grad and not _is_observer_param_name(n)]
+            param_groups = []
+            if obs_params:
+                param_groups.append({"params": obs_params, "lr": args.lr * 0.5})
+            if conn_params:
+                param_groups.append({"params": conn_params, "lr": args.lr * 0.5 * conn_lr_scale})
+            aux_opt = torch.optim.Adam(param_groups) if param_groups else None
+        else:
+            aux_opt = torch.optim.Adam([p for p in model.parameters() if p.requires_grad], lr=args.lr * 0.5)
+    else:
+        aux_opt = None
 
     n_train_trials = len(train_ds)
     freeze_epochs = max(0, int(args.freeze_nonkinetics_epochs))
@@ -1062,15 +1144,20 @@ def main() -> None:
             loss += svi.step(**svi_kw)
             if use_kernel_aux and use_rollout_aux and aux_opt is not None:
                 aux_loss_sum += _aux_combined_step(
-                    model, aux_opt, stim, y, mask, noise, adj_t, args.pre_vols,
+                    model, aux_opt, stim, y, mask, noise, aux_adj_t, args.pre_vols,
                     args.kernel_loss_weight, args.dynamics_loss_weight,
                     args.rollout_loss_weight, args.overshoot_loss_weight,
                     drift_gate=drift_gate, worm_id=worm_id,
+                    evoked_window_vols=args.evoked_window_vols,
+                    baseline_mode=args.evoked_baseline_mode,
                 )
             elif use_kernel_aux and aux_opt is not None:
                 aux_loss_sum += _aux_kernel_step(
-                    model, aux_opt, stim, y, mask, noise, adj_t,
-                    args.pre_vols, args.kernel_loss_weight, args.dynamics_loss_weight, drift_gate=drift_gate,
+                    model, aux_opt, stim, y, mask, noise, aux_adj_t,
+                    args.pre_vols, args.kernel_loss_weight, args.dynamics_loss_weight,
+                    drift_gate=drift_gate,
+                    evoked_window_vols=args.evoked_window_vols,
+                    baseline_mode=args.evoked_baseline_mode,
                 )
             elif use_rollout_aux and aux_opt is not None:
                 aux_loss_sum += _aux_rollout_overshoot_step(
