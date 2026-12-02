@@ -1,4 +1,5 @@
 import math
+from collections import Counter
 from typing import Dict, List, Optional, Tuple, Union
 
 import numpy as np
@@ -392,6 +393,8 @@ class WicksSynapse(PyroModule):
         cond_scale: float = 1.0,
         use_syn_filter: bool = False,
         graded_inhibition_priors: bool = False,
+        nt_class=None,
+        nt_class_priors: bool = False,
     ):
         super().__init__()
         src = np.asarray(synapseInput, dtype=np.int64).reshape(-1)
@@ -406,9 +409,20 @@ class WicksSynapse(PyroModule):
         self.cond_scale = float(cond_scale)
         self.use_syn_filter = bool(use_syn_filter)
         self.graded_inhibition_priors = bool(graded_inhibition_priors)
+        self.nt_class_priors = bool(nt_class_priors)
         self.register_buffer("synapseInput", torch.as_tensor(src, dtype=torch.long))
         self.register_buffer("synapseOutput", torch.as_tensor(dst, dtype=torch.long))
         self.register_buffer("synapseWeight", torch.as_tensor(w, dtype=torch.float32))
+        if self.inputSize > 0:
+            nt_cls_t = (
+                torch.full((self.inputSize,), 3, dtype=torch.long)
+                if nt_class is None
+                else torch.as_tensor(nt_class, dtype=torch.long).reshape(self.inputSize)
+            )
+        else:
+            nt_cls_t = torch.empty(0, dtype=torch.long)
+        # Keep non-persistent unless nt_class_priors=True so legacy checkpoints load strictly.
+        self.register_buffer("nt_class", nt_cls_t, persistent=self.nt_class_priors)
 
         self.register_buffer("_dev_ref", torch.tensor(0.0))
         if self.inputSize > 0:
@@ -428,7 +442,10 @@ class WicksSynapse(PyroModule):
             # Keep prior median calm (0.01 nS, or 0.015 nS with sharper V_slope=8 mV for evoked_syn_priors)
             # so high-degree hubs avoid resting tonic depolarization while evoked release remains responsive.
             g_max_med = (0.015 if self.evoked_syn_priors else 0.01) * self.cond_scale
-            g_max_scale = 0.95 if self.evoked_syn_priors else (1.1 if self.wide_amp_priors else 0.85)
+            if self.nt_class_priors:
+                g_max_scale = 1.25
+            else:
+                g_max_scale = 0.95 if self.evoked_syn_priors else (1.1 if self.wide_amp_priors else 0.85)
             v_rest_loc = -0.032 if self.graded_inhibition_priors else -0.042
             v_slope_loc = math.log(0.008) if self.evoked_syn_priors else math.log(0.015)
             v_slope_scale = 0.35 if self.evoked_syn_priors else 0.3
@@ -621,6 +638,7 @@ class synapseLayer(PyroModule):
         genotype_conditioned: bool = False,
         fix_wired_mut: bool = False,
         graded_inhibition_priors: bool = False,
+        nt_class_priors: bool = False,
     ):
         super().__init__()
         self.per_edge_release = bool(per_edge_release)
@@ -635,12 +653,14 @@ class synapseLayer(PyroModule):
         self.genotype_conditioned = bool(genotype_conditioned)
         self.fix_wired_mut = bool(fix_wired_mut)
         self.graded_inhibition_priors = bool(graded_inhibition_priors)
+        self.nt_class_priors = bool(nt_class_priors)
         self._mod_v_rest = -0.028 if self.graded_inhibition_priors else -0.042
         cond_scale = 2.0 if self.dimensionless else 1.0
         wicks_tuple = synapseList["Wicks"]
         self.Wicks_SRC, self.Wicks_DST, self.Wicks_Weight = wicks_tuple[:3]
         e_rev_loc = wicks_tuple[3] if len(wicks_tuple) > 3 else None
         e_rev_scale = wicks_tuple[4] if len(wicks_tuple) > 4 else None
+        nt_class = wicks_tuple[5] if len(wicks_tuple) > 5 else None
 
         self.Gap_Junction_SRC, self.Gap_Junction_DST, self.Gap_Junction_Weight = synapseList["General"]
         self.Generic_SRC, self.Generic_DST, self.Generic_Weight = synapseList.get("Generic", ([], [], []))
@@ -661,6 +681,8 @@ class synapseLayer(PyroModule):
             cond_scale=cond_scale,
             use_syn_filter=self.use_syn_filter,
             graded_inhibition_priors=self.graded_inhibition_priors,
+            nt_class=nt_class,
+            nt_class_priors=self.nt_class_priors,
         )
         self.general = GeneralSynapse(
             self.Gap_Junction_SRC,
@@ -1844,6 +1866,7 @@ class NematodeForStep(PyroModule):
         genotype_conditioned: bool = False,
         fix_wired_mut: bool = False,
         graded_inhibition_priors: bool = False,
+        nt_class_priors: bool = False,
     ):
         super().__init__()
         self.register_buffer("_dev_ref", torch.tensor(0.0))
@@ -1856,6 +1879,7 @@ class NematodeForStep(PyroModule):
         self.split_extrasynaptic = bool(split_extrasynaptic)
         self.use_syn_filter = bool(use_syn_filter)
         self.graded_inhibition_priors = bool(graded_inhibition_priors)
+        self.nt_class_priors = bool(nt_class_priors)
         cond_scale = 2.0 if self.dimensionless else 1.0
         self.Neuron = neuronLayer(
             neuronSize,
@@ -1880,6 +1904,7 @@ class NematodeForStep(PyroModule):
             genotype_conditioned=genotype_conditioned,
             fix_wired_mut=fix_wired_mut,
             graded_inhibition_priors=self.graded_inhibition_priors,
+            nt_class_priors=self.nt_class_priors,
         )
         # Optogenetic Chrimson cation-channel conductance (nS, or dimensionless kappa=g/G when dimensionless=True)
         self.stim_e_rev = 0.0
@@ -2941,10 +2966,68 @@ def _normalize_neuron_name(name: str) -> str:
     return s
 
 
+def _nt_to_class_id(nt_str: str) -> int:
+    """Map neurotransmitter annotation to canonical chemical class ID (0=ACh, 1=Glu, 2=GABA, 3=other/unknown)."""
+    nt = str(nt_str).strip()
+    if "GABA" in nt:
+        return 2
+    if "Acetylcholine" in nt:
+        return 0
+    if "Glutamate" in nt:
+        return 1
+    return 3
+
+
+def _is_valid_nt(nt_val: object) -> bool:
+    if nt_val is None or pd.isna(nt_val):
+        return False
+    nt = str(nt_val).strip()
+    return bool(nt) and nt.lower() not in {"nan", "none", "unknown", "generic_gj"}
+
+
+def _build_nt_lookup_dale(path: str):
+    """Build 3-tier Dale-law neurotransmitter resolver from CElegansNeuronTables.xls."""
+    nt_df = pd.read_excel(path, sheet_name="Connectome")
+    edge_lookup: Dict[Tuple[str, str], str] = {}
+    origin_counts: Dict[str, Counter] = {}
+    for _, row in nt_df.iterrows():
+        if str(row["Type"]).strip() == "Send" and _is_valid_nt(row["Neurotransmitter"]):
+            src_n = _normalize_neuron_name(row["Origin"])
+            dst_n = _normalize_neuron_name(row["Target"])
+            nt = str(row["Neurotransmitter"]).strip()
+            edge_lookup[(src_n, dst_n)] = nt
+            origin_counts.setdefault(src_n, Counter())[nt] += 1
+
+    tier2_lookup: Dict[str, str] = {
+        src_n: cnts.most_common(1)[0][0] for src_n, cnts in origin_counts.items()
+    }
+    tier3_counts: Dict[str, Counter] = {}
+    for sheet_name in ("NeuronsToMuscle", "Sensory"):
+        df_s = pd.read_excel(path, sheet_name=sheet_name)
+        for _, row in df_s.iterrows():
+            if _is_valid_nt(row.get("Neurotransmitter")):
+                n_name = _normalize_neuron_name(row["Neuron"])
+                nt = str(row["Neurotransmitter"]).strip()
+                tier3_counts.setdefault(n_name, Counter())[nt] += 1
+    tier3_lookup: Dict[str, str] = {
+        n_name: cnts.most_common(1)[0][0] for n_name, cnts in tier3_counts.items()
+    }
+
+    def lookup(origin: str, target: str) -> str:
+        if (origin, target) in edge_lookup:
+            return edge_lookup[(origin, target)]
+        if origin in tier2_lookup:
+            return tier2_lookup[origin]
+        return tier3_lookup.get(origin, "unknown")
+
+    return lookup
+
+
 def _nt_to_reversal_prior(
     nt_str: str,
     wide_amp_priors: bool = False,
     graded_inhibition_priors: bool = False,
+    nt_class_priors: bool = False,
 ) -> Tuple[float, float]:
     """Map neurotransmitter annotation to chemical synapse reversal potential prior (Volts)."""
     nt = str(nt_str).strip()
@@ -2953,6 +3036,14 @@ def _nt_to_reversal_prior(
             return -0.080, 0.018
         # Polarity-symmetric around C. elegans graded rest (-45 mV), spanning Cl- and cation channels.
         return -0.045, 0.035
+    if nt_class_priors:
+        if "GABA" in nt:
+            return -0.075, 0.015
+        if "Acetylcholine" in nt:
+            return -0.025, 0.045
+        if "Glutamate" in nt:
+            return -0.035, 0.045
+        return -0.030, 0.040
     if "GABA" in nt:
         return -0.075, 0.015
     if "Acetylcholine" in nt:
@@ -3056,6 +3147,7 @@ def readConnectome(
     shuffle_disjoint: bool = False,
     fix_wired_mut: bool = False,
     graded_inhibition_priors: bool = False,
+    nt_class_priors: bool = False,
 ):
     """Build C. elegans connectome step model aligned to the 300 canonical neuron IDs.
 
@@ -3068,13 +3160,19 @@ def readConnectome(
     sensory_df = pd.read_excel(path, sheet_name="Sensory")
     sensory_set = set(sensory_df["Neuron"].dropna().astype(str).map(_normalize_neuron_name))
 
-    nt_df = pd.read_excel(path, sheet_name="Connectome")
-    nt_lookup: Dict[Tuple[str, str], str] = {}
-    for _, row in nt_df.iterrows():
-        if str(row["Type"]).strip() == "Send":
-            src_n = _normalize_neuron_name(row["Origin"])
-            dst_n = _normalize_neuron_name(row["Target"])
-            nt_lookup[(src_n, dst_n)] = str(row["Neurotransmitter"]).strip()
+    if nt_class_priors:
+        nt_resolve = _build_nt_lookup_dale(path)
+    else:
+        nt_df = pd.read_excel(path, sheet_name="Connectome")
+        nt_lookup: Dict[Tuple[str, str], str] = {}
+        for _, row in nt_df.iterrows():
+            if str(row["Type"]).strip() == "Send":
+                src_n = _normalize_neuron_name(row["Origin"])
+                dst_n = _normalize_neuron_name(row["Target"])
+                nt_lookup[(src_n, dst_n)] = str(row["Neurotransmitter"]).strip()
+
+        def nt_resolve(origin: str, target: str) -> str:
+            return nt_lookup.get((origin, target), "unknown")
 
     connectome = pd.read_csv(edgelist_path)
     neuron_names = np.loadtxt(aconnectome_ids_path, dtype=str)[:, 1]
@@ -3089,7 +3187,7 @@ def readConnectome(
                 neuron_list[idx] = SensoryList[n_name]() if n_name in SensoryList else FallbackSensory()
 
     gap_pairs = {}
-    wicks_src, wicks_dst, wicks_w, wicks_erev_loc, wicks_erev_scale = [], [], [], [], []
+    wicks_src, wicks_dst, wicks_w, wicks_erev_loc, wicks_erev_scale, wicks_nt_class = [], [], [], [], [], []
     generic_src, generic_dst, generic_w = [], [], []
 
     for _, row in connectome.iterrows():
@@ -3113,13 +3211,16 @@ def readConnectome(
             wicks_src.append(src_idx)
             wicks_dst.append(dst_idx)
             wicks_w.append(weight)
+            nt_val = nt_resolve(origin, target)
             loc_v, scale_v = _nt_to_reversal_prior(
-                nt_lookup.get((origin, target), "unknown"),
+                nt_val,
                 wide_amp_priors=wide_amp_priors,
                 graded_inhibition_priors=graded_inhibition_priors,
+                nt_class_priors=nt_class_priors,
             )
             wicks_erev_loc.append(loc_v)
             wicks_erev_scale.append(scale_v)
+            wicks_nt_class.append(_nt_to_class_id(nt_val))
 
     neuropeptide = pd.read_csv(np_path, header=None)[[0, 1]].drop_duplicates()
     monoamine = pd.read_csv(ma_path, header=None)[[0, 1]].drop_duplicates()
@@ -3191,9 +3292,14 @@ def readConnectome(
     print("Gap Junction: ", len(gap_src))
     print("Chemical Synapse: ", len(wicks_src))
     print("Extrasynaptic Connection: ", len(generic_src), f"(NP={len(np_src)}, MA={len(ma_src)})")
+    wicks_tuple = (
+        (wicks_src, wicks_dst, wicks_w, wicks_erev_loc, wicks_erev_scale, wicks_nt_class)
+        if nt_class_priors
+        else (wicks_src, wicks_dst, wicks_w, wicks_erev_loc, wicks_erev_scale)
+    )
     synapse_list = {
         "General": (gap_src, gap_dst, gap_w),
-        "Wicks": (wicks_src, wicks_dst, wicks_w, wicks_erev_loc, wicks_erev_scale),
+        "Wicks": wicks_tuple,
         "Generic": (generic_src, generic_dst, generic_w),
         "NP": (np_src, np_dst, np_w),
         "MA": (ma_src, ma_dst, ma_w),
@@ -3222,6 +3328,7 @@ def readConnectome(
             genotype_conditioned=genotype_conditioned,
             fix_wired_mut=fix_wired_mut,
             graded_inhibition_priors=graded_inhibition_priors,
+            nt_class_priors=nt_class_priors,
         )
     model.register_buffer("sensory_mask", torch.from_numpy(sensory_mask))
     return model

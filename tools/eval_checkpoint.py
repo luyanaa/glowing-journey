@@ -30,6 +30,7 @@ def main() -> None:
     p.add_argument("--per-neuron-kinetics", action="store_true")
     p.add_argument("--wide-kinetics-priors", action="store_true")
     p.add_argument("--graded-inhibition-priors", action="store_true")
+    p.add_argument("--nt-class-priors", action="store_true")
     p.add_argument("--per-edge-release", action="store_true")
     p.add_argument("--per-neuron-stim-gain", action="store_true")
     p.add_argument("--wide-amp-priors", action="store_true")
@@ -84,6 +85,11 @@ def main() -> None:
     eff_per_neuron_kin = bool(args.per_neuron_kinetics or (tau_t is not None and tau_t.ndim >= 1))
     eff_wide_kin = bool(args.wide_kinetics_priors or model_config.get("wide_kinetics_priors", False))
     eff_graded_inh = bool(args.graded_inhibition_priors or model_config.get("graded_inhibition_priors", False))
+    eff_nt_class = bool(
+        args.nt_class_priors
+        or model_config.get("nt_class_priors", False)
+        or any("wicks_g_max_class_z" in k for k in ms)
+    )
     eff_split_extra = bool(
         args.split_extrasynaptic or any("extrasyn_np_gain" in k or "extrasyn_ma_gain" in k for k in ms)
     )
@@ -108,6 +114,7 @@ def main() -> None:
         shuffle_seed=args.shuffle_seed,
         shuffle_disjoint=args.shuffle_disjoint,
         graded_inhibition_priors=eff_graded_inh,
+        nt_class_priors=eff_nt_class,
     )
     use_prestim = not args.no_prestim_encoder
     if observer_config:
@@ -204,6 +211,7 @@ def main() -> None:
         "per_neuron_kinetics": eff_per_neuron_kin,
         "wide_kinetics_priors": eff_wide_kin,
         "graded_inhibition_priors": eff_graded_inh,
+        "nt_class_priors": eff_nt_class,
         "latent_ssm": bool(args.latent_ssm),
         "substeps": args.substeps,
         "eval_seed": args.eval_seed,

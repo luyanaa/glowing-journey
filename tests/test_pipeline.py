@@ -3787,3 +3787,128 @@ def test_p9bc_evoked_aux_modes_and_connectome_lr_scale():
     assert seen_lrs == {1e-3, 2.5e-4}
 
 
+def test_p10a_dale_nt_lookup_and_class_priors():
+    """3-tier Dale-law lookup recovers >90% edges, and hierarchical class/pre priors optimize cleanly."""
+    from collections import Counter
+    import pandas as pd
+    from pyro.infer import SVI, Trace_ELBO
+    from pyro_svi_vae import _load_compatible_state_dict
+
+    pyro.clear_param_store()
+    xls_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "CElegansNeuronTables.xls")
+    edge_csv = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "herm_full_edgelist.csv")
+    ids_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pumpprobe", "pumpprobe", "aconnectome_ids.txt")
+
+    lookup = c302._build_nt_lookup_dale(xls_path)
+    conn = pd.read_csv(edge_csv)
+    names = set(np.loadtxt(ids_path, dtype=str)[:, 1])
+    counts = Counter()
+    for _, row in conn.iterrows():
+        o = c302._normalize_neuron_name(row["Source"])
+        t = c302._normalize_neuron_name(row["Target"])
+        if o in names and t in names and str(row["Type"]).strip() == "chemical":
+            nt = lookup(o, t)
+            counts[c302._nt_to_class_id(nt) if nt != "unknown" else "MISSING"] += 1
+    assert counts["MISSING"] < 150
+    assert counts[0] >= 950   # ACh
+    assert counts[1] >= 1400  # Glu
+    assert counts[2] >= 280   # GABA
+
+    step_bio = c302.readConnectome(
+        xls_path,
+        aconnectome_ids_path=ids_path,
+        edgelist_path=edge_csv,
+        np_path=os.path.join(os.path.dirname(xls_path), "edgelist_NP.csv"),
+        ma_path=os.path.join(os.path.dirname(xls_path), "edgelist_MA.csv"),
+        nt_class_priors=True,
+    )
+    nt_cls_buf = step_bio.synapse.wicks.nt_class
+    assert nt_cls_buf.shape == (len(step_bio.synapse.Wicks_SRC),)
+    assert set(nt_cls_buf.unique().tolist()).issubset({0, 1, 2, 3})
+
+    # Synthetic hierarchical SVI optimization check + warm-start skip_keys test
+    n = 4
+    syn_legacy = {"General": ([], [], []), "Wicks": ([0, 1, 2], [1, 2, 3], [1.0, 2.0, 1.5], [-0.01, -0.035, -0.075], [0.02, 0.035, 0.015]), "Generic": ([], [], [])}
+    step_old = c302.NematodeForStep(n, {}, syn_legacy, dimensionless=True, nt_class_priors=False)
+    rec_old = c302.RecurrentNematode(step_old, dt_obs=0.5, substeps=2, use_prestim_encoder=False, pre_vols=4)
+    vm_old = vae.VAElegans(rec_old, n, 3, 0, direct_global_guide=True)
+    old_state = {k: v.clone() for k, v in vm_old.state_dict().items()}
+
+    pyro.clear_param_store()
+    syn_new = {"General": ([], [], []), "Wicks": ([0, 1, 2], [1, 2, 3], [1.0, 2.0, 1.5], [-0.025, -0.035, -0.075], [0.045, 0.045, 0.015], [0, 1, 2]), "Generic": ([], [], [])}
+    step_new = c302.NematodeForStep(n, {}, syn_new, dimensionless=True, nt_class_priors=True)
+    rec_new = c302.RecurrentNematode(step_new, dt_obs=0.5, substeps=2, use_prestim_encoder=False, pre_vols=4)
+    vm_new = vae.VAElegans(rec_new, n, 3, 0, direct_global_guide=True)
+    expected_prior = vm_new.guide.e_rev_prior.clone()
+
+    skipped, _, _ = _load_compatible_state_dict(
+        vm_new, old_state,
+        skip_keys=("decoder.model.synapse.wicks.e_rev_loc_buf", "decoder.model.synapse.wicks.e_rev_scale_buf", "guide.e_rev_prior"),
+    )
+    assert "guide.e_rev_prior" in skipped
+    assert torch.allclose(vm_new.guide.e_rev_prior, expected_prior)
+
+    # Check non-zero gradients on hierarchical params via differentiable ELBO
+    stim = torch.zeros(2, 10, n)
+    stim[:, 4:6, 0] = 1.0
+    yt = torch.randn(2, 10, n) * 0.2
+    m = torch.ones(2, 10, n, dtype=torch.bool)
+    noise = torch.full((2, n), 0.1)
+    loss_t = Trace_ELBO().differentiable_loss(vm_new, vm_new.guide, ExternalInput=stim, mask=m, y=yt, noise_scale=noise)
+    loss_t.backward()
+    for p_attr in ("wicks_g_max_class_z_unconstrained", "wicks_E_rev_class_z_unconstrained", "wicks_g_max_pre_z_unconstrained"):
+        p = getattr(vm_new.guide, p_attr)
+        assert p.grad is not None and float(p.grad.abs().sum()) > 0.0
+
+    # Strict load roundtrip when nt_class_priors=True
+    vm_new.zero_grad()
+    saved_state = {k: v.clone() for k, v in vm_new.state_dict().items()}
+    pyro.clear_param_store()
+    step_rt = c302.NematodeForStep(n, {}, syn_new, dimensionless=True, nt_class_priors=True)
+    rec_rt = c302.RecurrentNematode(step_rt, dt_obs=0.5, substeps=2, use_prestim_encoder=False, pre_vols=4)
+    vm_rt = vae.VAElegans(rec_rt, n, 3, 0, direct_global_guide=True)
+    vm_rt.load_state_dict(saved_state)
+
+
+def test_p10b_freeze_extrasynaptic_and_backward_compat():
+    """--freeze-extrasynaptic freezes only modulatory params, and nt_class_priors=False omits class params/keys."""
+    from pyro_svi_vae import _is_extrasyn_param_name, _set_extrasyn_frozen
+
+    pyro.clear_param_store()
+    n = 4
+    syn_list = {
+        "General": ([0], [1], [1.0]),
+        "Wicks": ([0, 1], [1, 2], [1.0, 2.0], [0.0, -0.075], [0.02, 0.015]),
+        "Generic": ([0, 2], [2, 3], [1.0, 1.0]),
+        "NP": ([0], [2], [1.0]),
+        "MA": ([2], [3], [1.0]),
+    }
+    step = c302.NematodeForStep(
+        n, {}, syn_list, use_extrasynaptic=True, split_extrasynaptic=True,
+        dimensionless=True, nt_class_priors=False,
+    )
+    rec = c302.RecurrentNematode(
+        step, dt_obs=0.5, substeps=2, use_prestim_encoder=False, pre_vols=4,
+        use_latent_ssm=True, latent_ssm_dim=4, ssm_encoder="gru", ssm_state_observer=True,
+    )
+    vm = vae.VAElegans(rec, n, 2, 1, direct_global_guide=True)
+
+    # Backward-compat checks for nt_class_priors=False
+    sd_keys = set(vm.state_dict().keys())
+    assert "decoder.model.synapse.wicks.nt_class" not in sd_keys
+    assert "guide.wicks_nt_class" not in sd_keys
+    assert "guide.wicks_src" not in sd_keys
+    assert not hasattr(vm.guide, "wicks_g_max_class_z")
+    assert not hasattr(vm.guide, "wicks_E_rev_class_z")
+    assert not hasattr(vm.guide, "wicks_g_max_pre_z")
+
+    _set_extrasyn_frozen(vm, True)
+    frozen_names = [name for name, p in vm.named_parameters() if not p.requires_grad]
+    trainable_names = [name for name, p in vm.named_parameters() if p.requires_grad]
+    assert len(frozen_names) > 0
+    assert all(_is_extrasyn_param_name(name) for name in frozen_names)
+    assert any("wicks_g_max_z" in name for name in trainable_names)
+    assert any("latent_ssm" in name for name in trainable_names)
+
+
+

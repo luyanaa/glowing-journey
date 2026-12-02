@@ -522,13 +522,16 @@ def _validate_cache_provenance(provenance: dict, expected: dict, cache_path: str
         )
 
 
-def _load_compatible_state_dict(module, state):
+def _load_compatible_state_dict(module, state, skip_keys=()):
     """Load only keys whose names and shapes match the current module."""
+    skip_set = set(skip_keys)
     current = module.state_dict()
     filtered = {}
     skipped = []
     for key, value in state.items():
-        if key in current and current[key].shape == value.shape:
+        if key in skip_set:
+            skipped.append(key)
+        elif key in current and current[key].shape == value.shape:
             filtered[key] = value
         else:
             skipped.append(key)
@@ -596,16 +599,32 @@ def _set_prestim_only_trainable(module, prestim_only: bool, train_obs_sigma: boo
             param.requires_grad_(True)
 
 
+def _is_extrasyn_param_name(name: str) -> bool:
+    """Return True if parameter belongs to the extrasynaptic/modulatory pathway."""
+    return (
+        ("extrasyn" in name)
+        or ("tau_np" in name)
+        or ("tau_ma" in name)
+        or ("gamma_np_mut" in name)
+        or ("gamma_ma_mut" in name)
+    )
+
+
+def _set_extrasyn_frozen(module, frozen: bool):
+    """Freeze extrasynaptic/modulatory parameters while leaving wired/observer params trainable."""
+    for name, param in module.named_parameters():
+        if frozen:
+            param.requires_grad_(not _is_extrasyn_param_name(name))
+        else:
+            param.requires_grad_(True)
+
+
 def _set_extrasyn_only_trainable(module, extrasyn_only: bool, train_obs_sigma: bool = True):
     """Freeze wired connectome/stim/GCaMP parameters for Stage-1b extrasynaptic fitting."""
     for name, param in module.named_parameters():
         if extrasyn_only:
             keep = (
-                ("extrasyn" in name)
-                or ("tau_np" in name)
-                or ("tau_ma" in name)
-                or ("gamma_np_mut" in name)
-                or ("gamma_ma_mut" in name)
+                _is_extrasyn_param_name(name)
                 or ("gamma_wired_mut" in name)
                 or (train_obs_sigma and "obs_sigma" in name)
             )
@@ -648,6 +667,8 @@ def main() -> None:
                         help="Use wide GCaMP/Ca2+ kinetics priors (tau_ca~2.5s, k_off~0.25/s, k_on~0.25) covering fast & slow neurons")
     parser.add_argument("--graded-inhibition-priors", action="store_true",
                         help="Use C. elegans graded rest (-45 mV), polarity-symmetric Glu/ACh E_rev, and shifted v_th_ca window")
+    parser.add_argument("--nt-class-priors", action="store_true",
+                        help="Use 3-tier Dale-law NT class lookup and hierarchical per-class/per-presynaptic priors")
     parser.add_argument("--per-edge-release", action="store_true",
                         help="Learn per-edge V_rest/V_slope residuals on top of per-neuron release values")
     parser.add_argument("--per-neuron-stim-gain", action="store_true",
@@ -678,6 +699,8 @@ def main() -> None:
                         help="Stage-2 decoupled mode: freeze connectome/stim/GCaMP params and train only prestim_encoder (+ obs_sigma)")
     parser.add_argument("--freeze-wired-connectome", action="store_true",
                         help="Stage-1b decoupled mode: freeze wired connectome/stim/GCaMP and train only extrasyn_gain (+ obs_sigma)")
+    parser.add_argument("--freeze-extrasynaptic", action="store_true",
+                        help="Freeze extrasynaptic/modulatory parameters while polishing wired connectome and observer")
     parser.add_argument("--prestim-oscillatory", action="store_true",
                         help="Augment CausalPreStimEncoder with strictly causal damped oscillatory latent modes")
     parser.add_argument("--dimensionless-physiology", action="store_true",
@@ -783,8 +806,9 @@ def main() -> None:
         {
             "graded_inhibition_priors": bool(args.graded_inhibition_priors),
             "wide_kinetics_priors": bool(args.wide_kinetics_priors),
+            "nt_class_priors": bool(args.nt_class_priors),
         }
-        if (args.graded_inhibition_priors or args.wide_kinetics_priors)
+        if (args.graded_inhibition_priors or args.wide_kinetics_priors or args.nt_class_priors)
         else None
     )
 
@@ -962,6 +986,7 @@ def main() -> None:
         shuffle_seed=args.shuffle_connectome,
         shuffle_disjoint=args.shuffle_disjoint,
         graded_inhibition_priors=args.graded_inhibition_priors,
+        nt_class_priors=args.nt_class_priors,
     )
     step_model.Neuron.conductance.clamp_unit_leak = args.clamp_unit_leak
     if args.shuffle_connectome is not None and not args.use_model_adj_for_supervision:
@@ -1031,7 +1056,12 @@ def main() -> None:
         if "graded_inhibition_priors" in init_mc and bool(init_mc["graded_inhibition_priors"]) != bool(args.graded_inhibition_priors):
             raise ValueError("warm start graded_inhibition_priors does not match CLI flag")
         state = snap["MODEL_STATE"]
-        skipped, missing, unexpected = _load_compatible_state_dict(model, state)
+        skip_keys = (
+            ("decoder.model.synapse.wicks.e_rev_loc_buf", "decoder.model.synapse.wicks.e_rev_scale_buf", "guide.e_rev_prior")
+            if (args.nt_class_priors and not bool(init_mc.get("nt_class_priors", False)))
+            else ()
+        )
+        skipped, missing, unexpected = _load_compatible_state_dict(model, state, skip_keys=skip_keys)
         if observer and args.freeze_non_prestim and args.heterogeneous_leak_gauge:
             leak_keys = {"guide.neuron_log_G_raw_loc_unconstrained", "guide.neuron_log_G_raw_scale_unconstrained"}
             if not leak_keys.issubset(state.keys() - set(skipped)):
@@ -1043,8 +1073,8 @@ def main() -> None:
             f"expanded_kinetics={expanded}",
             flush=True,
         )
-    if args.freeze_non_prestim and args.freeze_wired_connectome:
-        raise ValueError("--freeze-non-prestim and --freeze-wired-connectome cannot be combined")
+    if sum(bool(x) for x in (args.freeze_non_prestim, args.freeze_wired_connectome, args.freeze_extrasynaptic)) > 1:
+        raise ValueError("--freeze-non-prestim, --freeze-wired-connectome, and --freeze-extrasynaptic are mutually exclusive")
     if args.freeze_non_prestim:
         if not (args.use_prestim_encoder or args.latent_ssm):
             raise ValueError("--freeze-non-prestim requires --use-prestim-encoder or --latent-ssm")
@@ -1063,6 +1093,16 @@ def main() -> None:
         n_frozen_p = sum(p.numel() for p in model.parameters() if not p.requires_grad)
         print(
             f"Stage-1b extrasyn-only mode: trainable={n_train_p} params, frozen={n_frozen_p} params",
+            flush=True,
+        )
+    elif args.freeze_extrasynaptic:
+        if not eff_extrasyn:
+            raise ValueError("--freeze-extrasynaptic requires --use-extrasynaptic or --split-extrasynaptic")
+        _set_extrasyn_frozen(model, True)
+        n_train_p = sum(p.numel() for p in model.parameters() if p.requires_grad)
+        n_frozen_p = sum(p.numel() for p in model.parameters() if not p.requires_grad)
+        print(
+            f"Stage-2b extrasyn-frozen mode: trainable={n_train_p} params, frozen={n_frozen_p} params",
             flush=True,
         )
     summary(model)
@@ -1103,6 +1143,8 @@ def main() -> None:
             _set_prestim_only_trainable(model, True)
         elif args.freeze_wired_connectome:
             _set_extrasyn_only_trainable(model, True)
+        elif args.freeze_extrasynaptic:
+            _set_extrasyn_frozen(model, True)
         elif freeze_epochs:
             frozen = epoch < freeze_epochs
             _set_kinetics_only_trainable(model, frozen)
