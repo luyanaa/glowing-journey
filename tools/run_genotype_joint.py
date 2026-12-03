@@ -13,7 +13,7 @@ import json
 import os
 import sys
 import time
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pyro
@@ -189,6 +189,10 @@ def evaluate_genotype_cohort(
     num_samples: int = 16,
     eval_seed: int = 42,
     device: torch.device = torch.device("cpu"),
+    evoked_baseline: str = "mean",
+    evoked_window_vols: int = 16,
+    observed_kernels: bool = False,
+    override_mut_gains: Optional[Dict[str, float]] = None,
 ) -> Tuple[Dict[str, float], Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]]:
     """Evaluate held-out WT (genotype_id=0) or unc-31 (genotype_id=1) cohort."""
     np.random.seed(eval_seed)
@@ -213,6 +217,10 @@ def evaluate_genotype_cohort(
             for _ in range(max(1, int(num_samples))):
                 tr = pyro.poutine.trace(model.guide).get_trace(**guide_kw)
                 ps = extract_and_expand_posterior_samples(tr, repeat_factor=2)
+                if override_mut_gains:
+                    for site_name, val in override_mut_gains.items():
+                        if site_name in ps:
+                            ps[site_name] = torch.full_like(ps[site_name], float(val))
                 out = pyro.condition(model, data=ps)(**stacked_kw)
                 s_out, z_out = out[:B], out[B:]
                 ps_acc = s_out if ps_acc is None else ps_acc + s_out
@@ -231,8 +239,9 @@ def evaluate_genotype_cohort(
     dt_obs = float(getattr(model.decoder, "dt_obs", 0.5))
     metrics = compute_stratified_metrics(
         yt, yp, mk, stim=st, pre_vols=pre_vols, adjacency=adjacency,
-        evoked_baseline="mean", y_pred_counterfactual=ypc,
-        np_adjacency=np_adj, ma_adjacency=ma_adj, dt_obs=dt_obs,
+        evoked_baseline=evoked_baseline, evoked_window_vols=int(evoked_window_vols),
+        y_pred_counterfactual=ypc, np_adjacency=np_adj, ma_adjacency=ma_adj,
+        dt_obs=dt_obs, observed_kernels=bool(observed_kernels),
     )
     return metrics, (yt, yp - ypc, mk, st)
 
@@ -417,16 +426,33 @@ def _run_single_joint_split(
     model.eval()
     wt_te_ldr = DataLoader(Subset(ds_wt, wt_test_idx), batch_size=max(32, int(args.batch_size)), shuffle=False)
     u31_te_ldr = DataLoader(Subset(ds_u31, u31_test_idx), batch_size=max(32, int(args.batch_size)), shuffle=False)
+    ev_mode = str(getattr(args, "evoked_baseline_mode", "mean"))
+    ev_win = int(getattr(args, "evoked_window_vols", 16))
+    obs_k = bool(getattr(args, "observed_kernels", False))
     wt_metrics, wt_arrs = evaluate_genotype_cohort(
-        model, wt_te_ldr, 0, adj, np_adj, ma_adj, args.pre_vols, args.num_samples, args.seed, device
+        model, wt_te_ldr, 0, adj, np_adj, ma_adj, args.pre_vols, args.num_samples, args.seed, device,
+        evoked_baseline=ev_mode, evoked_window_vols=ev_win, observed_kernels=obs_k,
     )
     u31_metrics, u31_arrs = evaluate_genotype_cohort(
-        model, u31_te_ldr, 1, adj, np_adj, ma_adj, args.pre_vols, args.num_samples, args.seed, device
+        model, u31_te_ldr, 1, adj, np_adj, ma_adj, args.pre_vols, args.num_samples, args.seed, device,
+        evoked_baseline=ev_mode, evoked_window_vols=ev_win, observed_kernels=obs_k,
     )
+    u31_ablations = {}
+    for ab_name, ov in [
+        ("np_off", {"decoder.model.synapse.gamma_np_mut": 0.0}),
+        ("ma_off", {"decoder.model.synapse.gamma_ma_mut": 0.0}),
+        ("both_off", {"decoder.model.synapse.gamma_np_mut": 0.0, "decoder.model.synapse.gamma_ma_mut": 0.0}),
+    ]:
+        ab_m, _ = evaluate_genotype_cohort(
+            model, u31_te_ldr, 1, adj, np_adj, ma_adj, args.pre_vols, args.num_samples, args.seed, device,
+            evoked_baseline=ev_mode, evoked_window_vols=ev_win, observed_kernels=obs_k, override_mut_gains=ov,
+        )
+        u31_ablations[ab_name] = ab_m
     matched_dk = compute_matched_kernel_difference(
         wt_arrs[0], wt_arrs[1], wt_arrs[2], wt_arrs[3],
         u31_arrs[0], u31_arrs[1], u31_arrs[2], u31_arrs[3],
         adjacency=adj, np_adjacency=np_adj, ma_adjacency=ma_adj, pre_vols=args.pre_vols,
+        evoked_window_vols=ev_win, require_full_window=obs_k,
     )
     ident = compute_joint_identifiability_diagnostics(model, wt_te_ldr, u31_te_ldr, args.pre_vols, device)
     return {
@@ -441,6 +467,7 @@ def _run_single_joint_split(
         "identifiability": ident,
         "wt_test_metrics": wt_metrics,
         "unc31_test_metrics": u31_metrics,
+        "unc31_in_silico_ablations": u31_ablations,
         "matched_delta_kernel": matched_dk,
     }
 
@@ -473,6 +500,9 @@ def main() -> None:
     p.add_argument("--freeze-mod-timescales", action="store_true",
                    help="Freeze tau_np and tau_ma at WT values during joint fit")
     p.add_argument("--elbo-balance-mode", choices=["importance_weighted", "balanced_50_50"], default="importance_weighted")
+    p.add_argument("--evoked-baseline-mode", choices=["mean", "linear"], default="mean")
+    p.add_argument("--evoked-window-vols", default=16, type=int)
+    p.add_argument("--observed-kernels", action="store_true")
     p.add_argument("--n-cv-folds", default=1, type=int,
                    help="Recording-grouped CV folds over unc-31 (>1 runs GroupKFold summary)")
     p.add_argument("--num-samples", default=16, type=int)

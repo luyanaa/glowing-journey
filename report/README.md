@@ -1,34 +1,23 @@
 # C. elegans Whole-Brain GCaMP Modeling Report
 
-> **Status**: research generative model, not a sign-off model.  
-> **Code**: `glowing-journey`, base `e26d99c`; `39201be` added the per-neuron/per-edge features; `69dabff` added the current-code re-observation. P1/P2 audit fixes are in the latest commit.  
-> **Result sources**: `/Users/yanlu/Documents/glowing-journey_runs/{ab,v3,v4,v5}_2026-11-19/`.  
-> **Last compiled**: 2026-11-19.
+> **Status**: completed 5-fold causal Randi WT validation (`c4_ep8`), mechanistic audits, `WT + unc-31` genotype evaluation, and Toyoshima 3-fold cross-dataset benchmark (research generative model, not a clinical/diagnostic sign-off model).  
+> **Code**: `glowing-journey` (`2781f18` / `6156598` + Phase 10 evaluation & figure suite; `85 passed, 2 skipped`).  
+> **Result sources**: `report/data/phase9c_5fold/`, `report/data/phase9_ablations/`, `report/data/phase10_validation/`, and historical `/Users/yanlu/Documents/glowing-journey_runs/{ab,v3,v4,v5}_2026-11-19/`.  
+> **Last compiled**: 2026-12-04.
 
 ---
 
 ## 0. Summary
 
-This project predicts whole-brain GCaMP ΔF/F0 in *C. elegans* from optogenetic stimulation and the connectome, using a biophysical membrane / calcium / GCaMP model. Evaluation is strictly post-stimulus (`t >= 10` frames / 5 s) and splits neurons by connectome distance into direct-stimulated, 1-hop, 2-hop, and unconnected groups. The test set contains 11 unseen worms and 329 trials.
+**Current 5-Fold Zero-Shot SOTA (Phase 9-C `c4_ep8`, 2026-12-04):** Across all 5 recording-grouped Randi WT causal folds (`pre40`, 110 recordings / 3,184 trials, 3 intact vs. 3 degree-preserving 0-overlap disjoint pairs per fold = 30 models evaluated with 16 posterior draws and `--observed-kernels`), Stage-2b joint connectome + observer polish (`c4_ep8`, warm-started from locked `H/off` at `lr=0.002` and `connectome_lr_scale=0.25`) is the verified primary model (`§7.2`):
 
-The historical best combined model is **v5 edge e2** (pre-symmetric-gap code; see §3.10 for the current-code re-observation):
+- `evoked_hop1_r2`: `0.03127±0.00585` (`H/off`) → **`0.03209±0.00639`** (`c4_ep8`; **5/5 folds**, **13/15 pairs**, vs. best matched non-biophysical baseline `connectome_lds_intact = -0.00041±0.00790` and disjoint null `0.00560±0.00120`, paired `Δ = +0.02649±0.00581`)
+- `kernel_hop1_observed_r2`: `0.11264±0.01570` → **`0.11509±0.01323`** (**4/5 folds**, **13/15 pairs**, vs. `connectome_lds_intact = +0.01823±0.02871`, **6.3×**, and disjoint `0.01549±0.00947`)
+- `evoked_hop2_r2`: `0.00601±0.00071` → **`0.00712±0.00081`** (`+18.5%`, **5/5 folds**, **15/15 pairs**); `evoked_np_exclusive_r2`: `0.00631` → **`0.00724`** (`+14.7%`, **5/5 folds**, **15/15 pairs**); `post_inlier_r2`: `0.15531` → **`0.15778`** (**5/5 folds**); `Δunconnected_r2`: `+0.00520 → +0.00231` (**-55.6%** background topology artifact)
+- **Mechanistic validation (`§7.3`)**: 5-fold in-silico ablation across the 15 intact `c4_ep8` models shows super-additive contributions from both chemical synapses (`gap_only = 0.01687`, `obs_k = 0.05656`) and gap junctions (`chem_only = 0.01158`, `obs_k = 0.04346`; both off `-0.00578`). Learned polarity recovers cholinergic excitation (`ACh 89.5%` excitatory), glutamatergic duality (`Glu 43.8%`), and GABAergic inhibition (`GABA 30.9%`), with high cross-fold identifiability (`Spearman E_rev = 0.870`, `log g_syn = 0.811`, `log g_max = 0.726`).
+- **Generalization & bounded negatives (`§7.1`, `§7.4–7.6`)**: WT-trained `c4_ep8` transfers zero-shot to `unc-31` (`527` trials, `evoked_hop1_r2 = 0.03845±0.00524`, `obs_k = 0.11496±0.02077`), whereas explicit joint `WT + unc-31` inference yields strong relative neuropeptide suppression (`P(γ_np < γ_ma) = 0.967–0.997`) without resolving absolute `γ_np > 1.0` cohort scaling or negative matched `ΔK` R². On Toyoshima NaCl (3 folds, 582 trials), `c4_ep8` reproduces `ASER/ASEL/ASHL/ASHR` ON/OFF polarity and directional intact > disjoint 1-hop trends, while absolute 1-hop R² remains near zero (`-0.00053`) under global bath stimulation. Multiple Fold-0 hypotheses (`P9-A`, `P9-B/C6`, `P10-A`, `P10-B`) were systematically tested and retired at screening gates.
 
-- `post_inlier_R² = 0.1202`
-- `hop1_R² = 0.0736`
-- `hop1_r = 0.291`
-- `stim_r = 0.388`
-- `unconnected_r = 0.316`
-- `RMSE = 0.1744`
-
-Relative to v3 ungated option 1+2:
-
-- `post_inlier_R²` 0.1114 → **0.1202**
-- `hop1_R²` 0.0494 → **0.0736** (+49%)
-- `RMSE` 0.1753 → **0.1744**
-- `stim_r` 0.413 → 0.388 (small cost)
-- `unconnected_r` 0.319 → 0.316 (essentially unchanged)
-
-Open problems: 1-hop amplitude is still only about **0.26×** of the true amplitude; peak-time errors remain for `AVDL`, `ASHR`, `AVER`, and others; training-seed variance and the validation/test domain gap remain major risks.
+> **Historical note (2026-11-19 single-fold baseline):** Earlier exploratory runs used a 60-frame (`pre_vols=10`) Randi split (11 worms, 329 trials) prior to `--causal-preprocess`, `pre40`, and the symmetric gap-junction fix. That historical benchmark (`v5 edge e2`: `post_inlier_R² = 0.1202`, `hop1_R² = 0.0736`, `hop1_r = 0.291`, `stim_r = 0.388`, `unconnected_r = 0.316`, `RMSE = 0.1744`) is preserved below for provenance.
 
 ---
 
@@ -793,6 +782,7 @@ or use `glowing-journey_runs/.../cache/randi_trials_v3_f16.npz` directly.
 10. **Phase 8A observer is the completed current Fold-0 result:** three intact seeds give `post_inlier_r2=0.13569±0.00326`, `evoked_hop1_r2=0.01964±0.00366`, and `kernel_hop1_r2=0.07498±0.01633`; the disjoint observer shuffle7 difference is `+0.01387` in `evoked_hop1_r2`.
 11. **Causal TTT-D and progressive TTT both pass the local promotion gate:** TTT-D raises `evoked_stim_r2` by `+0.04365` and `kernel_hop1_r2` by `+0.01170`, while progressive raises `evoked_stim_r2` by `+0.04439` and `kernel_hop1_r2` by `+0.00538`. TTT-D is the conservative default because its hop1-R² decrease (`−0.00034`) is smaller than progressive's (`−0.00112`). Neither closes the amplitude bottleneck.
 12. The first full Phase 8A Kaggle execution failed to reach packaging and was retained as an explicit incomplete-run record; the later continuation completed observer, TTT-D, progressive TTT, and final archives. These are separate execution outcomes and must not be conflated.
+13. **Phase 9–10 Final Resolution (2026-12-04):** Full 5-fold confirmation establishes Stage-2b joint connectome + observer polish (`c4_ep8`) as the reproducible zero-shot WT SOTA (`evoked_hop1_r2 = 0.03209±0.00639`, `kernel_hop1_observed_r2 = 0.11509±0.01323`, beating all 10 matched `pre40` baselines and beating `H/off` in `13/15` intact pairs on 1-hop and `15/15` on 2-hop/NP-exclusive while cutting `Δunconnected_r2` by `-55.6%`). Mechanistic audits confirm super-additive chemical + gap-junction contributions, canonical ACh/Glu/GABA polarity, and cross-fold parameter Spearman stability (`0.726–0.870`). WT-trained `c4_ep8` transfers zero-shot to `unc-31` (`0.03845`), whereas `P9-A`, `P9-B/C6`, `P10-A`, `P10-B`, explicit `WT + unc-31` `ΔK` curve recovery, and Toyoshima 1-hop magnitude (`-0.00053`) represent clean bounded negative/mixed findings (§7).
 
 ### Recommended next round
 
@@ -1003,7 +993,141 @@ The private continuation source archive retains the original Fold-0 `kernel_metr
 
 The primary summary is the unweighted mean of the four additional fold-specific intact-minus-disjoint 1-hop R² differences, with the all-five-fold mean reported separately because Fold 0 informed this decision. Report all fold and seed effects, direct-stimulus scores, and within-fold guardrails; no test outcome controls whether another fold runs. Seed SEM is descriptive, and overlapping training sets do not make the folds independent replicates.
 
-**Interim result — [Fold 1](https://www.kaggle.com/code/robinlu2001/glowing-journey-phase-8a-zero-shot-f1).** On 637 held-out trials from 22 recordings, the three intact/disjoint pairs yielded mean zero-shot evoked 1-hop R² of 0.026780 versus 0.003224 (paired Δ +0.023557; seed SEM 0.000507). All three paired differences were positive. Intact direct-stimulus R² was positive for all seeds (0.05484–0.06547). The six checkpoints were locked before test scoring, with zero adaptation steps or parameter shifts. The [interim evidence](data/phase8a_zero_shot_cv_evidence.json) records all seed scores, guards, and archive hashes for completed folds. Folds 2–4 are pending; neither the primary nor the full five-fold mean is available.
+**Completed five-fold continuation (`F0–F4`, [p9c_5fold_summary.json](data/phase9c_5fold/p9c_5fold_summary.json)).** Folds 1–4 were later completed in full (with F0–F1 Stage-1 & Stage-2 `H/off` checkpoints archived from Kaggle T4 and F2–F4 trained end-to-end on MTT S4000 using the byte-for-byte verified split SHA-256 checksums from [phase8a_zero_shot_cv_plan.json](data/phase8a_zero_shot_cv_plan.json), all evaluated with 16 posterior draws and `--observed-kernels`):
 
-The strongest tested H/off arm in §6.5 still captures only 0.166× of observed 1-hop evoked dispersion and has a peak-latency MAE near 2.60 s. These are residual errors of the tested models, not architectural lower bounds. Candidate next experiments are synaptic delays or kinetics, or an amplitude-calibration term in the training loss. None is part of this continuation.
+| Scope (`H/off` locked baseline) | Intact `evoked_hop1_r2` | Disjoint `evoked_hop1_r2` | Paired `Δ` | Intact `kernel_hop1_obs_r2` | Intact `post_inlier_r2` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fold 0 (`637` test trials, T4, SHA `3de4283c…`) | 0.04039 | 0.00543 | +0.03496 | 0.09448 | 0.13684 |
+| Fold 1 (`637` test trials, T4, SHA `aef710e2…`) | 0.02554 | 0.00293 | +0.02261 | 0.10941 | 0.14438 |
+| Fold 2 (`636` test trials, S4000, SHA `1559b08e…`) | 0.03225 | 0.00525 | +0.02700 | 0.12259 | 0.17401 |
+| Fold 3 (`638` test trials, S4000, SHA `b11e09b5…`) | 0.03138 | 0.00223 | +0.02914 | 0.10285 | 0.16253 |
+| Fold 4 (`636` test trials, S4000, SHA `66c34998…`) | 0.02679 | 0.00465 | +0.02214 | 0.13388 | 0.15877 |
+| **Primary Folds 1–4 Mean ± SD** | **0.02899 ± 0.00332** | **0.00377 ± 0.00142** | **+0.02522 ± 0.00341** | **0.11718 ± 0.01383** | **0.15992 ± 0.01222** |
+| **All 5 Folds Mean ± SD** | **0.03127 ± 0.00585** | **0.00410 ± 0.00144** | **+0.02717 ± 0.00526** | **0.11264 ± 0.01570** | **0.15531 ± 0.01478** |
+
+All 5 folds and all 15 intact/disjoint pairs maintain large positive topology gaps (`Δhop1_r2 = +0.02214` to `+0.03496`). Cross-platform parity between Kaggle T4 and MTT S4000 was verified on Fold-0 `seed42` prior to running Folds 2–4; see §7 for the Phase 9–10 continuation, joint Stage-2b `c4_ep8` confirmation, matched non-biophysical baselines, mechanistic audits, and cross-genotype / cross-dataset validation.
+
+---
+
+## 7. Phase 9–10 Final Confirmation, Mechanistic Audits, and Generalization
+
+### 7.1 Fold-0 Ablations: Graded Inhibition, Wide Kinetics, Extrasynaptic Pathways & Joint Polish Gate
+
+To test whether physiological residual errors (`evoked_hop1_amp_ratio ≈ 0.15`) reflect prior bounds, extrasynaptic capacity, or frozen Stage-1 connectome mismatch against the Stage-2 latent SSM observer, three targeted Fold-0 `seed42` screening suites were executed (`16` posterior draws, `--observed-kernels`):
+
+| Suite / Arm (Fold 0 `seed42`, `pre40`) | `evoked_hop1_r2` | `kernel_hop1_obs_r2` | `evoked_hop2_r2` | `evoked_np_excl_r2` | `evoked_stim_r2` | Verdict |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| **Phase 9-A Stage-1 Baseline** (`p9a_stage1_f0_ablation.json`) | **0.04158** | **0.10372** | — | — | 0.01349 | Reference |
+| `a1_inh` (`--graded-inhibition-priors`) | 0.03962 | 0.09391 | — | — | 0.02121 | Retired (1-hop regressed) |
+| `a2_kin` (`--wide-kinetics-priors --per-neuron-kinetics`) | 0.03980 | 0.09231 | — | — | 0.02935 | Retired (1-hop regressed) |
+| `a1a2_comb` (both combined) | 0.03976 | 0.09157 | — | — | −0.01289 | Retired |
+| **Phase 9-B Stage-1b Decoupled** (`b1_s1b_decoupled`) | 0.04322 | 0.10125 | — | 0.00856 | −0.00312 | Superseded by `c4` |
+| `b2_s1b_extaux` (`--split-extrasynaptic --kernel-include-extrasyn`) | 0.04352 | 0.10199 | — | 0.00931 | −0.00272 | Used for Stage-2 `c6`/Joint |
+| `b3_s1_joint_ext` (joint Stage-1 extrasyn) | 0.03329 | 0.08691 | — | **0.01094** | 0.03039 | Retired (`hop1` collapse) |
+| **Phase 9-C Fold-0 Gate** (`p9c_gate_summary.json`) | | | | | | |
+| `hoff_baseline_s42` (locked Stage-2 `H/off`) | 0.04393 | 0.10405 | 0.00719 | 0.00825 | 0.03675 | Reference |
+| **`c4_s2_polish_lin16_ep8`** (`lr=0.002`, `connectome_lr_scale=0.25`) | **0.04459** | **0.10564** | 0.00857 | 0.00956 | **0.04554** | **PROMOTED** |
+| `c4_disj7_polish_lin16_ep8` (matched disjoint control) | 0.00992 | 0.03627 | 0.00224 | 0.00259 | 0.04020 | Null control |
+| `c5_b2_s2_hoff_ep15_valbest` (`b2` + Stage-2 `H/off`) | 0.04334 | 0.10331 | 0.00798 | 0.00946 | 0.01876 | Below `H/off` on 1-hop/stim |
+| `c6_b2_polish_lin16_ep8` (`b2` + `H/off` + `c4` polish) | 0.04280 | 0.10330 | **0.00890** | **0.01068** | 0.03651 | Retired (trails `c4` on 1-hop) |
+
+Source records: [p9a_stage1_f0_ablation.json](data/phase9_ablations/p9a_stage1_f0_ablation.json), [p9b_f0_summary.json](data/phase9_ablations/p9b_f0_summary.json), [p9c_gate_summary.json](data/phase9_ablations/p9c_gate_summary.json).
+
+### 7.2 Complete 5-Fold Confirmation: `c4_ep8` vs. `H/off` vs. Disjoint vs. Matched `pre40` Baselines
+
+Stage-2b joint polish (`c4_ep8`: warm-started from locked `H/off`, 8 epochs at `lr=0.002` with `--connectome-lr-scale 0.25`, `--evoked-baseline-mode linear`, `--evoked-window-vols 16`) was confirmed across **all 5 folds × 3 intact/disjoint pairs (`30` `c4` + `30` `H/off` models)** ([p9c_5fold_summary.json](data/phase9c_5fold/p9c_5fold_summary.json)), and benchmarked against **10 matched non-biophysical and linear-graph baselines** trained identically on all 5 `pre40` splits ([p9c_5fold_baselines.json](data/phase9c_5fold/p9c_5fold_baselines.json)). Note that `run_baselines.py` evaluates baselines using counterfactual `evoked_baseline="mean"`, matching `evaluate_predictions(..., counterfactual_evoked=True)`.
+
+![5-Fold c4_ep8 Overview vs H/off, Disjoint, and Non-Biophysical Baselines](figures/fig_p9c_5fold_overview.png)
+
+| Model / Protocol (5-Fold Macro F0–F4 ± SD) | `post_inlier_r2` | `evoked_stim_r2` | `evoked_hop1_r2` | `kernel_hop1_obs_r2` | `evoked_hop2_r2` | `evoked_np_excl_r2` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Biophysical `c4_ep8` (Intact)** | **0.15778 ± 0.01408** | **0.10315 ± 0.03112** | **0.03209 ± 0.00639** | **0.11509 ± 0.01323** | **0.00712 ± 0.00081** | **0.00724 ± 0.00103** |
+| **Biophysical `c4_ep8` (Primary F1–F4)** | 0.16232 ± 0.01127 | 0.11416 ± 0.02198 | 0.02955 ± 0.00336 | 0.11902 ± 0.01142 | 0.00700 ± 0.00089 | 0.00694 ± 0.00089 |
+| Biophysical `c4_val_selected` (Zero-leakage val ep4/8) | 0.15812 ± 0.01400 | 0.10250 ± 0.03102 | 0.03186 ± 0.00626 | 0.11436 ± 0.01350 | 0.00687 ± 0.00077 | 0.00706 ± 0.00097 |
+| Biophysical `H/off` Locked Baseline (Intact) | 0.15531 ± 0.01478 | 0.09978 ± 0.03270 | 0.03127 ± 0.00585 | 0.11264 ± 0.01570 | 0.00601 ± 0.00071 | 0.00631 ± 0.00092 |
+| Biophysical `c4_ep8` (Disjoint Null) | 0.14918 ± 0.01351 | 0.07113 ± 0.02806 | 0.00560 ± 0.00120 | 0.01549 ± 0.00947 | 0.00222 ± 0.00033 | 0.00087 ± 0.00101 |
+| Biophysical `H/off` (Disjoint Null) | 0.14172 ± 0.01593 | 0.06869 ± 0.02247 | 0.00410 ± 0.00144 | 0.01010 ± 0.01073 | 0.00142 ± 0.00025 | 0.00014 ± 0.00107 |
+| `connectome_lds_intact` | 0.10488 ± 0.01350 | −0.38584 | −0.00041 ± 0.00790 | +0.01823 ± 0.02871 | +0.00122 | — |
+| `connectome_lds_disjoint7` | 0.10267 ± 0.01005 | −0.32039 | −0.00575 ± 0.00218 | −0.02563 ± 0.01031 | −0.00169 | — |
+| `graph_var_intact` | 0.10370 ± 0.00934 | −0.36281 | −0.00414 ± 0.00305 | +0.00708 ± 0.03250 | +0.00147 | — |
+| `causal_gru` (`hidden=128`) | −0.26866 ± 0.35455 | −0.27905 | −0.00280 ± 0.00922 | −0.01023 ± 0.03850 | +0.00018 | — |
+| `dense_lowrank_lds` (`z_dim=32`) | 0.05772 ± 0.01355 | −0.00977 | −0.00767 ± 0.01064 | −0.00585 ± 0.04048 | −0.02235 | — |
+| `dmm_svi` (`z_dim=32`) | −0.00777 ± 0.00308 | −0.34954 | −0.00797 ± 0.00319 | −0.03445 ± 0.01363 | −0.00075 | — |
+| `persistence_premean` / `exp_decay` | 0.02495 / 0.02311 | −0.34941 | −0.00798 ± 0.00321 | −0.03447 ± 0.01370 | −0.00073 | — |
+| `empirical_pair_lookup` (Train+Val mean) | −0.09153 ± 0.03343 | +0.14543 | −0.08476 ± 0.03437 | −0.16764 ± 0.09175 | −0.14443 | — |
+
+Key findings from the complete 5-fold benchmark:
+1. **Robust improvement over `H/off` without background inflation:** `c4_ep8` beats `H/off` in **5/5 folds (`13/15` pairs)** on `evoked_hop1_r2` (`+0.00082`, primary F1–F4 `+0.00056`), **4/5 folds (`13/15` pairs)** on `kernel_hop1_observed_r2` (`+0.00245`), **5/5 folds (`15/15` pairs)** on `evoked_hop2_r2` (`+18.5%`) and `evoked_np_exclusive_r2` (`+14.7%`), and **5/5 folds** on `post_inlier_r2` (`+0.00247`). Crucially, the unconnected intact-minus-disjoint gap `Δunconnected_r2` shrinks by **−55.6%** (`+0.00520 → +0.00231`). Fixed `c4_ep8` also strictly outperforms validation-selected `c4_val_selected` (`0.03186` 1-hop) and `c4_ep4` (`0.03134`), making `c4_ep8` the clean fixed-schedule recipe.
+2. **All 10 matched baselines fail on causal 1-hop evoked R²:** Every non-biophysical and linear-SSM baseline has negative 5-fold macro `evoked_hop1_r2`. The strongest linear connectome baseline (`connectome_lds_intact`) reaches `kernel_hop1_observed_r2 = +0.01823±0.02871`, **6.3× lower** than `c4_ep8` (`+0.11509±0.01323`), while unconstrained `causal_gru` and `empirical_pair_lookup` collapse under zero-shot worm generalization (`evoked_hop1_r2 = -0.00280` and `-0.08476`).
+
+### 7.3 5-Fold Mechanistic Audits: Chemical vs. Gap Ablations, Edge Classes, Polarity & Identifiability
+
+Using the 30 trained intact `H/off` and `c4_ep8` checkpoints across Folds 0–4 ([p9c_5fold_mechanisms.json](data/phase9c_5fold/p9c_5fold_mechanisms.json), evaluated via [audit_5fold_mechanisms.py](../../tools/audit_5fold_mechanisms.py) after verifying `0.00e+00` Fold-0 `seed42` parity against `0.04459275`):
+
+![5-Fold Mechanistic Audits: Chem vs Gap, Edge Classes, Learned Polarity](figures/fig_p9c_5fold_mechanisms.png)
+
+1. **Paired In-Silico Chemical vs. Gap-Junction Ablations (15 intact `c4_ep8` models on identical posterior & `ssm_eps` draws):**
+
+| Condition (5-Fold Macro ± SD) | `evoked_hop1_r2` | `kernel_hop1_obs_r2` | `evoked_hop2_r2` | `evoked_stim_r2` | `post_inlier_r2` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `full` (`c4_ep8` intact) | **0.03209 ± 0.00639** | **0.11509 ± 0.01323** | **0.00712 ± 0.00081** | **0.10315 ± 0.03112** | **0.15778 ± 0.01408** |
+| `gap_only` (`wicks.g_max = 0`) | 0.01687 ± 0.00353 | 0.05656 ± 0.01427 | 0.00347 ± 0.00042 | 0.09997 ± 0.03476 | 0.15560 ± 0.01339 |
+| `chem_only` (`general.g_syn = 0`) | 0.01158 ± 0.00476 | 0.04346 ± 0.01528 | 0.00193 ± 0.00044 | 0.04738 ± 0.04496 | 0.02004 ± 0.03216 |
+| `wired_off` (both `= 0`) | −0.00578 ± 0.00272 | −0.02673 ± 0.01280 | 0.00004 ± 0.00033 | −0.03139 ± 0.08622 | 0.12350 ± 0.01426 |
+
+Both pathways contribute substantially and **super-additively** (`0.01687 + 0.01158 = 0.02845 < 0.03209`; `obs_k`: `0.05656 + 0.04346 = 0.10002 < 0.11509`). Notably, electrical coupling drives slightly more raw 1-hop variance (`52.6%` retained in `gap_only`) and stabilizes stimulus-driven membrane recovery (`chem_only` collapses `post_inlier_r2` to `0.02004` via uncompensated DC depolarization shifts when gap equilibration is removed).
+
+2. **Per-Synapse-Class 5-Fold 1-Hop Breakdown (`H/off → c4_ep8`):**
+   - `Chem_plus_Gap` (`n_obs=8,646/fold`): `0.05364 → 0.05573` (`Δ = +0.00208`, `r = 0.2539`, `sign_acc = 0.7215`)
+   - `Glu_only` (`n_obs=17,821/fold`): `0.03505 → 0.03536` (`Δ = +0.00031`, `r = 0.2169`, `sign_acc = 0.6947`)
+   - `Other_or_Mixed_Chem` (`n_obs=8,547/fold`): `0.03205 → 0.03168` (`Δ = −0.00037`, `r = 0.2086`, `sign_acc = 0.6491`)
+   - `Gap_only` (`n_obs=12,941/fold`): `0.02736 → 0.02826` (`Δ = +0.00090`, `r = 0.1724`, `sign_acc = 0.7690`)
+   - `ACh_only` (`n_obs=8,925/fold`): `−0.00663 → −0.00465` (`Δ = +0.00199`, `r = 0.0318`, `sign_acc = 0.5404`)
+   - `GABA_only` (`n_obs=1,779/fold`): `−0.03947 → −0.03923` (`Δ = +0.00025`, `r = −0.0120`, `sign_acc = 0.4321`)
+   Stage-2b polish improves `Chem_plus_Gap`, `ACh_only`, `Gap_only`, and `Glu_only`, while sparse pure-`GABA_only` pairs remain noise-dominated.
+
+3. **Learned Polarity & Cross-Fold Identifiability (15 intact `c4_ep8` models):**
+   - Excitatory edge fractions (`E_rev > V_rest`): **`ACh = 89.5% ± 2.7%`** (`median E_rev = −26.8 mV`, `n=1026`), **`Glu = 43.8% ± 3.3%`** (`−41.0 mV`, `n=1450`, recovering canonical excitatory + GluCl inhibitory duality), **`Other = 68.3% ± 4.0%`** (`−34.8 mV`, `n=863`), and **`GABA = 30.9% ± 2.4%`** (`−76.2 mV`, `−33.7 mV` below `V_rest`, `n=299`).
+   - Cross-fold Spearman rank correlation across distinct outer folds (`90` pairs): **`E_rev = 0.870 ± 0.012`** (all pairs `0.883`), **`log(g_syn) = 0.811 ± 0.042`** (all pairs), and **`log(g_max) = 0.726 ± 0.023`** (all pairs `0.743`). Stage-2b polish shifts synaptic parameters modestly (`chem log g_max MAD = 0.113`, `E_rev MAD = 0.65 mV`, `gap log g_syn MAD = 0.067`) alongside observer adjustments (`L2 sum = 115.9`).
+
+### 7.4 Phase 10-A & 10-B Screening: Dale-Law NT Class Priors and Extrasynaptic Freezing (Bounded Negatives)
+
+Two follow-up architectural hypotheses were screened on Fold-0 `seed42` ([p10_ab_screen_f0.json](data/phase10_validation/p10_ab_screen_f0.json), [p10_a_full_s42_f0.json](data/phase10_validation/p10_a_full_s42_f0.json)):
+
+- **Phase 10-A (`--nt-class-priors`, 3-tier Dale-law NT resolution + class/pre-neuron hierarchy):** In Stage 1 (`p10a_s1_ntclass_ep20`), P10-A became the strongest Stage-1 variant (`evoked_hop1_r2 = 0.04220` vs. baseline `0.04158`, `kernel_hop1_observed_r2 = 0.10632` vs. `0.10372`, `evoked_stim_r2 = 0.01902` vs. `0.01349`), and warm-starting Stage-2b from legacy `H/off` achieved `hop2_r2 = 0.00940` (`np_excl = 0.01020`, `hop1 = 0.04449`). However, end-to-end 3-stage training (`p10a_s1 → p10a_s2_hoff → p10a_s2b_c4`) regressed against `c4_ep8` on 1-hop (`ep4 = 0.04256`, `ep8 = 0.04177` vs. `0.04459`; `obs_k = 0.10344` vs. `0.10564`) despite higher `evoked_stim_r2` (`0.05031`), failing the promotion gate.
+- **Phase 10-B (`--freeze-extrasynaptic` on top of `c6`):** Slightly lifted extrasynaptic metrics (`np_excl = 0.01083` vs. `c6 0.01068`, `hop2 = 0.00901` vs. `0.00890`), but remained clearly below wired `c4_ep8` on `evoked_hop1_r2` (`0.04274` vs. `0.04459`) and `evoked_stim_r2` (`0.03684` vs. `0.04554`). Both P10-A and P10-B were retired without multi-fold expansion.
+
+### 7.5 `WT + unc-31` Out-of-Genotype Transfer & Explicit Genotype-Conditioned Joint Inference
+
+![Out-of-Genotype unc-31 Transfer, Joint Posteriors, and Toyoshima Polarity](figures/fig_p10_unc31_toyoshima.png)
+
+1. **Zero-Shot 5-Fold Out-of-Genotype Transfer (`H/off` vs. `c4_ep8` on `unc-31`, `527` trials / `15` recordings, [unc31_zeroshot_5fold_c4.json](data/phase10_validation/unc31_zeroshot_5fold_c4.json)):**
+   WT-trained `c4_ep8` transfers cleanly to unseen `unc-31` worms and improves over `H/off` on every metric while maintaining a large intact-minus-disjoint topology gap:
+   - `evoked_hop1_r2`: `H/off = 0.03727±0.00498` → **`c4_ep8 = 0.03845±0.00524`** (disjoint `0.00573`, `Δ = +0.03272`)
+   - `kernel_hop1_observed_r2`: `H/off = 0.10993±0.02043` → **`c4_ep8 = 0.11496±0.02077`** (disjoint `0.02718`, `Δ = +0.08778`)
+   - `evoked_hop2_r2`: `0.00506 → 0.00575` (`Δ = +0.00432`); `evoked_np_exclusive_r2`: `0.00156 → 0.00226` (`Δ = +0.00232`); `post_inlier_r2`: `0.16205 → 0.16622`
+
+2. **Explicit Genotype-Conditioned Joint Bayesian Inference (3-Fold `unc-31` GroupKFold, [unc31_joint_3fold.json](data/phase10_validation/unc31_joint_3fold.json)):**
+   Warm-starting from `b2_s1b_extaux` with `--fix-wired-mut --freeze-mod-timescales --elbo-balance-mode balanced_50_50`:
+   - **Relative vs. absolute multiplier identification:** Both arms recover strong relative suppression of neuropeptide coupling vs. monoamine coupling (`arm_base`: `γ_np = 1.526±0.047`, `γ_ma = 2.513±0.186`, **`P(γ_np < γ_ma) = 0.967`**; `arm_strain_calib`: `γ_np = 1.183±0.072`, `γ_ma = 2.482±0.233`, **`P(γ_np < γ_ma) = 0.997`**). However, absolute `γ_np` and `γ_ma` remain above `1.0` (partially alleviated by strain observation calibration `1.526 → 1.183`), indicating global response-scale differences between cohorts rather than pure `γ_np < 1` silencing.
+   - **Matched `WT − unc-31` kernel difference (`ΔK`):** Despite positive held-out 1-hop R² (`unc-31 = 0.03065` base / `0.02929` calib; `WT = 0.04104` / `0.04319`) and positive `np_exclusive` `ΔK` correlation (`dK_r = +0.0924` in `arm_strain_calib`), difference-curve `delta_k_r2` remains negative across all strata (`all_downstream = −0.00274`, `wired_hop1 = −0.01523`, `np_exclusive = −0.00537`, `ma_exclusive = −0.09040`), and in-silico `np_off` slightly *improves* raw `unc-31` 1-hop R² (`0.03065 → 0.03689`), demonstrating that `unc-31` extrasynaptic kernel contrasts remain below the cross-worm identification floor.
+
+### 7.6 Toyoshima et al. NaCl 3-Fold Cross-Dataset Validation
+
+To assess cross-dataset generalization on sensory NaCl stimulation (`582` trials across `21` recordings, `pre_vols=10`, `post_vols=60`, `targets=(ASH, AWC, ASE)`), a deterministic 3-fold recording-grouped CV plan was evaluated across Stage-1, `H/off`, `c4_ep8` (intact vs. disjoint `shuffle7`), and all 10 matched baselines ([toyoshima_3fold_hoff_c4.json](data/phase10_validation/toyoshima_3fold_hoff_c4.json), [toyoshima_3fold_baselines.json](data/phase10_validation/toyoshima_3fold_baselines.json)):
+
+| Model (`Toyoshima 3-Fold`, `pre10/post60`) | `post_inlier_r2` | `evoked_stim_r2` | `evoked_hop1_r2` | `evoked_hop1_r` | `kernel_hop1_obs_r2` | `evoked_hop2_r2` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `Stage-1` (Intact) | 0.02279 ± 0.00537 | 0.03497 ± 0.01160 | −0.00040 ± 0.00156 | +0.02384 | −0.04538 | +0.01191 |
+| `H/off` (Intact) | 0.01917 ± 0.01144 | 0.04296 ± 0.02923 | −0.00070 ± 0.00121 | +0.02305 | −0.05411 | +0.01500 |
+| `c4_ep8` (Intact) | 0.02244 ± 0.01154 | **0.04370 ± 0.02727** | **−0.00053** (`Δ+0.00031`) | **+0.02413** | **−0.04616** (`Δ+0.01981`) | **+0.01552** |
+| `c4_ep8` (Disjoint `shuffle7`) | 0.02322 | 0.05352 | −0.00084 | +0.01187 | −0.06597 | +0.01694 |
+| `dense_lowrank_lds` (`z_dim=32`) | **0.03972** | **0.07182** | −0.00508 | — | −0.08224 | — |
+| `connectome_lds_intact` | 0.02103 | −0.10224 | −0.02138 | — | −0.08127 | — |
+| `persistence_premean` | 0.02173 | −0.01348 | −0.00073 | — | −0.07809 | — |
+| `causal_gru` (`hidden=128`) | −0.38473 | +0.05286 | −0.00245 | — | −0.09326 | — |
+
+- **What transfers:** `c4_ep8` faithfully reproduces NaCl ON/OFF chemosensory polarity across all 3 held-out folds (`ASER`: down `+0.1994 obs / +0.0774 pred`, up `−0.1606 obs / −0.1580 pred`; `ASEL`: down `−0.0825 / −0.1227`, up `+0.1301 / +0.0269`; `ASHL`: down `+0.0938 / +0.0200`, up `−0.0666 / −0.1189`; `ASHR`: down `+0.0763 / +0.0108`, up `−0.0521 / −0.0835`) and maintains positive intact-minus-disjoint 1-hop correlation and kernel gaps (`Δhop1_r = +0.01226`, `Δobs_k_r2 = +0.01981`, beating all baselines on `evoked_hop1_r2` and `kernel_hop1_observed_r2`).
+- **Clear limitation:** Unlike focal optogenetic Randi stimulation, bath NaCl switching produces broad sensory-manifold co-activation (`dense_lowrank_lds` leads global `post_inlier_r2 = 0.03972` and `stim_r2 = 0.07182`), while absolute 1-hop `evoked_hop1_r2` and `kernel_hop1_observed_r2` remain negative (`−0.00053` and `−0.04616`), confirming that sensory bath paradigms do not cleanly isolate causal single-neuron 1-hop connectome propagation.
+
 

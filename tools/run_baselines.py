@@ -31,7 +31,7 @@ sys.path.insert(0, REPO)
 import c302
 import vae
 from DMM import Combiner, Emitter, GatedTransition
-from pyro_svi_c302 import compute_stratified_metrics, evaluate_predictions
+from pyro_svi_c302 import _prestim_baseline, compute_stratified_metrics, evaluate_predictions
 from utils import RandiTrialDataset
 
 RUNS_BASE = "/Users/yanlu/Documents/glowing-journey_runs/phase25_decoupled_extrasyn_fold0_2026-11-25"
@@ -77,13 +77,18 @@ def _summarize_metrics(m: Dict[str, float]) -> Dict[str, dict]:
         "evoked_stim_r2", "evoked_stim_r",
         "evoked_hop1_r2", "evoked_hop1_r", "evoked_hop1_amp_ratio",
         "evoked_hop2_r2", "evoked_hop2_r",
+        "evoked_unconnected_r2", "evoked_unconnected_r", "unconnected_r2",
         "pair_evoked_hop1_count", "pair_evoked_hop1_r", "pair_evoked_hop1_r2", "pair_evoked_hop1_sign_acc",
         "kernel_hop1_n_pairs", "kernel_hop1_r", "kernel_hop1_r2", "kernel_hop1_pair_curve_r_mean",
         "kernel_hop1_auc_r", "kernel_hop1_peak_amp_r", "kernel_hop1_peak_amp_mae",
         "kernel_hop1_peak_latency_mae_s", "kernel_hop1_peak_latency_r", "kernel_hop1_fft_r", "kernel_hop1_sign_acc",
+        "kernel_hop1_observed_n_pairs", "kernel_hop1_observed_r", "kernel_hop1_observed_r2",
+        "kernel_hop1_observed_pair_curve_r_mean", "kernel_hop1_observed_sign_acc",
         "evoked_np_only_r2", "evoked_np_only_r",
         "evoked_np_no_hop12_r2", "evoked_np_no_hop12_r",
         "evoked_np_no_wired_path_r2", "evoked_np_no_wired_path_r",
+        "evoked_np_exclusive_r2", "evoked_np_exclusive_r",
+        "evoked_ma_exclusive_r2", "evoked_ma_exclusive_r",
     ]
     return {
         "open_loop": {k: m[k] for k in open_keys if k in m},
@@ -103,7 +108,16 @@ def _pack_model_result(
     np_adj: np.ndarray,
     train_wall_s: float,
     pre_vols: int = 10,
+    evoked_window_vols: Optional[int] = None,
+    evoked_baseline_mode: str = "auto",
+    observed_kernels: bool = False,
+    ma_adj: Optional[np.ndarray] = None,
 ) -> Dict:
+    eff_ev_win = 16 if evoked_window_vols is None else int(evoked_window_vols)
+    if evoked_baseline_mode == "auto":
+        eff_base = "mean" if pred_zero_open is not None else "linear"
+    else:
+        eff_base = evoked_baseline_mode
     strat = compute_stratified_metrics(
         y_te,
         pred_open,
@@ -111,10 +125,13 @@ def _pack_model_result(
         stim=st_te,
         pre_vols=pre_vols,
         adjacency=adj,
-        evoked_baseline="mean" if pred_zero_open is not None else "linear",
+        evoked_baseline=eff_base,
+        evoked_window_vols=eff_ev_win,
         y_pred_counterfactual=pred_zero_open,
         np_adjacency=np_adj,
+        ma_adjacency=ma_adj,
         dt_obs=0.5,
+        observed_kernels=bool(observed_kernels),
     )
     res = _summarize_metrics(strat)
     if pred_1step is not None or pred_5step is not None:
@@ -145,7 +162,9 @@ def _masked_mse(pred: torch.Tensor, target: torch.Tensor, mask: torch.Tensor) ->
 
 def run_persistence_and_expdecay(
     y_tr: torch.Tensor, m_tr: torch.Tensor, y_te: torch.Tensor, m_te: torch.Tensor, st_te: torch.Tensor,
-    adj: np.ndarray, np_adj: np.ndarray, pre_vols: int = 10
+    adj: np.ndarray, np_adj: np.ndarray, pre_vols: int = 10,
+    evoked_window_vols: Optional[int] = None, evoked_baseline_mode: str = "auto",
+    observed_kernels: bool = False, ma_adj: Optional[np.ndarray] = None,
 ) -> Dict[str, dict]:
     t0 = time.time()
     y_np, m_np = y_te.numpy(), m_te.numpy().astype(bool)
@@ -169,7 +188,9 @@ def run_persistence_and_expdecay(
 
     out = {
         "persistence_premean": _pack_model_result(
-            y_np, m_np, st_np, pers_open, pers_open, pers_1step, pers_5step, adj, np_adj, time.time() - t0, pre_vols
+            y_np, m_np, st_np, pers_open, pers_open, pers_1step, pers_5step, adj, np_adj, time.time() - t0,
+            pre_vols=pre_vols, evoked_window_vols=evoked_window_vols,
+            evoked_baseline_mode=evoked_baseline_mode, observed_kernels=observed_kernels, ma_adj=ma_adj,
         )
     }
 
@@ -194,11 +215,70 @@ def run_persistence_and_expdecay(
     ed_1step = best_alpha * pers_1step
     ed_5step = (best_alpha ** 5) * pers_5step
     ed_res = _pack_model_result(
-        y_np, m_np, st_np, ed_open, ed_open, ed_1step, ed_5step, adj, np_adj, time.time() - t_ed, pre_vols
+        y_np, m_np, st_np, ed_open, ed_open, ed_1step, ed_5step, adj, np_adj, time.time() - t_ed,
+        pre_vols=pre_vols, evoked_window_vols=evoked_window_vols,
+        evoked_baseline_mode=evoked_baseline_mode, observed_kernels=observed_kernels, ma_adj=ma_adj,
     )
     ed_res["learned_alpha"] = best_alpha
     out["exp_decay"] = ed_res
     return out
+
+
+def run_empirical_pair_lookup(
+    y_tr: torch.Tensor, m_tr: torch.Tensor, st_tr: torch.Tensor,
+    y_va: torch.Tensor, m_va: torch.Tensor, st_va: torch.Tensor,
+    y_te: torch.Tensor, m_te: torch.Tensor, st_te: torch.Tensor,
+    adj: np.ndarray, np_adj: np.ndarray, pre_vols: int = 10,
+    evoked_window_vols: Optional[int] = None, evoked_baseline_mode: str = "auto",
+    observed_kernels: bool = False, ma_adj: Optional[np.ndarray] = None,
+) -> Dict:
+    """Empirical Train+Val per-(stim_signature, neuron) evoked curve lookup baseline."""
+    t0 = time.time()
+    eff_base = "linear" if evoked_baseline_mode == "auto" else evoked_baseline_mode
+    y_tv = np.concatenate([y_tr.numpy(), y_va.numpy()], axis=0)
+    m_tv = np.concatenate([m_tr.numpy().astype(bool), m_va.numpy().astype(bool)], axis=0)
+    st_tv = np.concatenate([st_tr.numpy(), st_va.numpy()], axis=0)
+
+    base_tv = _prestim_baseline(y_tv, m_tv, pre_vols, eff_base)
+    ev_tv = y_tv - base_tv
+    st_tgt_tv = np.abs(st_tv).sum(axis=1) > 0
+    sums: Dict[Tuple[int, ...], np.ndarray] = {}
+    cnts: Dict[Tuple[int, ...], np.ndarray] = {}
+    n_t = y_tv.shape[1] - pre_vols
+    n_neu = y_tv.shape[2]
+    for b in range(y_tv.shape[0]):
+        sig = tuple(np.flatnonzero(st_tgt_tv[b]).tolist())
+        if not sig:
+            continue
+        if sig not in sums:
+            sums[sig] = np.zeros((n_t, n_neu), dtype=np.float64)
+            cnts[sig] = np.zeros((n_t, n_neu), dtype=np.float64)
+        mb = m_tv[b, pre_vols:, :].astype(np.float64)
+        sums[sig] += ev_tv[b, pre_vols:, :] * mb
+        cnts[sig] += mb
+
+    lookup = {sig: np.where(cnts[sig] > 0, sums[sig] / np.maximum(cnts[sig], 1.0), 0.0) for sig in sums}
+
+    y_np, m_np, st_np = y_te.numpy(), m_te.numpy().astype(bool), st_te.numpy()
+    base_te = _prestim_baseline(y_np, m_np, pre_vols, eff_base)
+    pred_zero = base_te.astype(np.float32)
+    pred_open = base_te.copy().astype(np.float32)
+    st_tgt_te = np.abs(st_np).sum(axis=1) > 0
+    matched_trials = 0
+    for b in range(y_np.shape[0]):
+        sig = tuple(np.flatnonzero(st_tgt_te[b]).tolist())
+        if sig in lookup:
+            pred_open[b, pre_vols:, :] += lookup[sig].astype(np.float32)
+            matched_trials += 1
+
+    res = _pack_model_result(
+        y_np, m_np, st_np, pred_open, pred_zero, None, None, adj, np_adj, time.time() - t0,
+        pre_vols=pre_vols, evoked_window_vols=evoked_window_vols,
+        evoked_baseline_mode=evoked_baseline_mode, observed_kernels=observed_kernels, ma_adj=ma_adj,
+    )
+    res["lookup_signatures"] = int(len(lookup))
+    res["matched_test_trials"] = int(matched_trials)
+    return res
 
 
 # ---------------------------------------------------------------------------
@@ -306,21 +386,25 @@ def _train_pytorch_ssm(
     batch_size: int = 128,
     lr: float = 1e-2,
     weight_decay: float = 1e-4,
+    device: torch.device = torch.device("cpu"),
+    seed: int = 42,
 ) -> float:
     t0 = time.time()
+    model = model.to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
     best_val = float("inf")
     best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
     n_tr = tr_tensors[0].shape[0]
-    rng = torch.Generator().manual_seed(42)
+    rng = torch.Generator().manual_seed(int(seed))
     patience, wait = 8, 0
+    val_dev = [t.to(device) for t in val_tensors]
 
     for _ep in range(epochs):
         model.train()
         perm = torch.randperm(n_tr, generator=rng)
         for start in range(0, n_tr, batch_size):
             idx = perm[start : start + batch_size]
-            batch = [t[idx] for t in tr_tensors]
+            batch = [t[idx].to(device) for t in tr_tensors]
             opt.zero_grad()
             loss = step_fn(model, batch)
             loss.backward()
@@ -329,7 +413,7 @@ def _train_pytorch_ssm(
 
         model.eval()
         with torch.no_grad():
-            val_loss = float(step_fn(model, list(val_tensors)).item())
+            val_loss = float(step_fn(model, val_dev).item())
         if val_loss + 1e-5 < best_val:
             best_val = val_loss
             best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
@@ -339,7 +423,7 @@ def _train_pytorch_ssm(
             if wait >= patience:
                 break
 
-    model.load_state_dict(best_state)
+    model.load_state_dict({k: v.to(device) for k, v in best_state.items()})
     return float(time.time() - t0)
 
 
@@ -522,21 +606,22 @@ def train_causal_dmm(
     y_tr: torch.Tensor, m_tr: torch.Tensor, st_tr: torch.Tensor,
     y_va: torch.Tensor, m_va: torch.Tensor, st_va: torch.Tensor,
     epochs: int = 12, batch_size: int = 128, lr: float = 3e-3,
+    device: torch.device = torch.device("cpu"), seed: int = 42,
 ) -> Tuple[CausalDMM, float]:
     t0 = time.time()
     pyro.clear_param_store()
-    torch.manual_seed(42)
-    pyro.set_rng_seed(42)
-    dmm = CausalDMM(input_dim=y_tr.shape[2], z_dim=32, hidden_dim=128)
+    torch.manual_seed(int(seed))
+    pyro.set_rng_seed(int(seed))
+    dmm = CausalDMM(input_dim=y_tr.shape[2], z_dim=32, hidden_dim=128).to(device)
     svi = SVI(dmm.model, dmm.guide, ClippedAdam({"lr": lr, "clip_norm": 5.0}), Trace_ELBO())
     n_tr = y_tr.shape[0]
-    rng = torch.Generator().manual_seed(42)
+    rng = torch.Generator().manual_seed(int(seed))
     for ep in range(epochs):
         af = min(1.0, (ep + 1) / max(1, epochs // 2))
         perm = torch.randperm(n_tr, generator=rng)
         for s in range(0, n_tr, batch_size):
             idx = perm[s : s + batch_size]
-            svi.step(y_tr[idx], m_tr[idx], st_tr[idx], annealing_factor=af)
+            svi.step(y_tr[idx].to(device), m_tr[idx].to(device), st_tr[idx].to(device), annealing_factor=af)
     return dmm, float(time.time() - t0)
 
 
@@ -656,7 +741,28 @@ def main():
     p.add_argument("--epochs", default=35, type=int)
     p.add_argument("--dmm-epochs", default=10, type=int)
     p.add_argument("--num-samples", default=8, type=int)
+    p.add_argument("--pre-vols", default=10, type=int)
+    p.add_argument("--evoked-window-vols", default=None, type=int)
+    p.add_argument("--evoked-baseline-mode", choices=["auto", "linear", "mean"], default="auto")
+    p.add_argument("--observed-kernels", action="store_true")
+    p.add_argument("--skip-saved-physics", action="store_true")
+    p.add_argument("--shuffle-seed", default=7, type=int)
+    p.add_argument("--shuffle-disjoint", action="store_true")
+    p.add_argument("--device", default="auto")
+    p.add_argument("--seed", default=42, type=int)
     args = p.parse_args()
+
+    device = (
+        torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        if args.device == "auto"
+        else torch.device(args.device)
+    )
+    pre_vols = int(args.pre_vols)
+    ev_win = args.evoked_window_vols
+    ev_mode = args.evoked_baseline_mode
+    obs_k = bool(args.observed_kernels)
+    shuf_seed = int(args.shuffle_seed)
+    shuf_tag = f"disjoint{shuf_seed}" if args.shuffle_disjoint else f"shuffle{shuf_seed}"
 
     dataset = RandiTrialDataset.load(args.cache)
     with open(args.split_file) as fh:
@@ -669,48 +775,85 @@ def main():
     y_va, m_va, st_va = dataset.y[va_idx], dataset.obs_mask[va_idx], dataset.stim_inputs[va_idx]
     y_te, m_te, st_te = dataset.y[te_idx], dataset.obs_mask[te_idx], dataset.stim_inputs[te_idx]
     y_te_np, m_te_np, st_te_np = y_te.numpy(), m_te.numpy().astype(bool), st_te.numpy()
+    y_te_dev, m_te_dev, st_te_dev = y_te.to(device), m_te.to(device), st_te.to(device)
 
-    intact_step = c302.readConnectome(os.path.join(REPO, "data/CElegansNeuronTables.xls"))
+    intact_step = c302.readConnectome(
+        os.path.join(REPO, "data/CElegansNeuronTables.xls"),
+        use_extrasynaptic=True,
+        split_extrasynaptic=True,
+    )
     adj = intact_step.synapse.adjacency_matrix(intact_step.neuronSize)
-    np_adj = intact_step.synapse.extrasynaptic_adjacency_matrix(intact_step.neuronSize)
-    shuf7_step = c302.readConnectome(os.path.join(REPO, "data/CElegansNeuronTables.xls"), shuffle_seed=7)
-    adj_shuf7 = shuf7_step.synapse.adjacency_matrix(shuf7_step.neuronSize)
+    np_adj = intact_step.synapse.np_adjacency_matrix(intact_step.neuronSize)
+    ma_adj = intact_step.synapse.ma_adjacency_matrix(intact_step.neuronSize)
+    shuf_step = c302.readConnectome(
+        os.path.join(REPO, "data/CElegansNeuronTables.xls"),
+        shuffle_seed=shuf_seed,
+        shuffle_disjoint=bool(args.shuffle_disjoint),
+    )
+    adj_shuf = shuf_step.synapse.adjacency_matrix(shuf_step.neuronSize)
 
     results: Dict[str, dict] = {
         "cache": args.cache,
         "split_file": args.split_file,
+        "pre_vols": pre_vols,
+        "evoked_window_vols": 16 if ev_win is None else int(ev_win),
+        "evoked_baseline_mode": ev_mode,
+        "observed_kernels": obs_k,
+        "shuffle_seed": shuf_seed,
+        "shuffle_disjoint": bool(args.shuffle_disjoint),
+        "device": str(device),
+        "seed": int(args.seed),
         "train_trials": len(tr_idx),
         "val_trials": len(va_idx),
         "test_trials": len(te_idx),
         "models": {},
     }
 
+    pack_kw = dict(
+        pre_vols=pre_vols,
+        evoked_window_vols=ev_win,
+        evoked_baseline_mode=ev_mode,
+        observed_kernels=obs_k,
+        ma_adj=ma_adj,
+    )
+
     # 1 & 2: Persistence & Exp-Decay
     print("\n=== Running Persistence & Exp-Decay ===", flush=True)
-    results["models"].update(run_persistence_and_expdecay(y_tr, m_tr, y_te, m_te, st_te, adj, np_adj))
+    results["models"].update(
+        run_persistence_and_expdecay(y_tr, m_tr, y_te, m_te, st_te, adj, np_adj, **pack_kw)
+    )
+
+    # 2b: Empirical Train+Val Pair Lookup
+    print("\n=== Running Empirical Pair Lookup ===", flush=True)
+    results["models"]["empirical_pair_lookup"] = run_empirical_pair_lookup(
+        y_tr, m_tr, st_tr, y_va, m_va, st_va, y_te, m_te, st_te, adj, np_adj, **pack_kw
+    )
 
     # Helper loss for PyTorch SSM / GRU (joint open-loop + 1-step)
     def _ssm_loss(mod, batch):
         yb, mb, stb = batch
-        p_open = mod.forward_filter_and_rollout(yb, mb, stb, filter_until=10)[0]
+        p_open = mod.forward_filter_and_rollout(yb, mb, stb, filter_until=pre_vols)[0]
         p_1 = mod.forward_filter_and_rollout(yb, mb, stb, filter_until=yb.shape[1])[0]
-        return _masked_mse(p_open[:, 10:, :], yb[:, 10:, :], mb[:, 10:, :]) + 0.5 * _masked_mse(
+        return _masked_mse(p_open[:, pre_vols:, :], yb[:, pre_vols:, :], mb[:, pre_vols:, :]) + 0.5 * _masked_mse(
             p_1[:, 1:, :], yb[:, 1:, :], mb[:, 1:, :]
         )
 
-    # 3 & 4: Graph VAR + Connectome LDS (intact & shuffle7)
+    # 3 & 4: Graph VAR + Connectome LDS (intact & shuffled/disjoint)
     for label, adj_use, direct_obs in [
         ("graph_var_intact", adj, True),
-        ("graph_var_shuffle7", adj_shuf7, True),
+        (f"graph_var_{shuf_tag}", adj_shuf, True),
         ("connectome_lds_intact", adj, False),
-        ("connectome_lds_shuffle7", adj_shuf7, False),
+        (f"connectome_lds_{shuf_tag}", adj_shuf, False),
     ]:
         print(f"\n=== Training {label} ===", flush=True)
-        torch.manual_seed(42)
+        torch.manual_seed(int(args.seed))
         mod = ConnectomeLinearSSM(torch.from_numpy(adj_use), direct_obs=direct_obs)
-        wt = _train_pytorch_ssm(mod, _ssm_loss, (y_tr, m_tr, st_tr), (y_va, m_va, st_va), epochs=args.epochs, lr=1e-2)
-        po, pz, p1, p5 = mod.predict_all_tasks(y_te, m_te, st_te, pre_vols=10)
-        res = _pack_model_result(y_te_np, m_te_np, st_te_np, po, pz, p1, p5, adj, np_adj, wt)
+        wt = _train_pytorch_ssm(
+            mod, _ssm_loss, (y_tr, m_tr, st_tr), (y_va, m_va, st_va),
+            epochs=args.epochs, lr=1e-2, device=device, seed=int(args.seed),
+        )
+        po, pz, p1, p5 = mod.predict_all_tasks(y_te_dev, m_te_dev, st_te_dev, pre_vols=pre_vols)
+        res = _pack_model_result(y_te_np, m_te_np, st_te_np, po, pz, p1, p5, adj, np_adj, wt, **pack_kw)
         results["models"][label] = res
         print(f"  {label}: open post_inlier_r2={res['open_loop'].get('post_inlier_r2'):.4f} "
               f"1step_inlier_r2={res['online_filtering']['step1_0.5s']['inlier_r2']:.4f} "
@@ -718,48 +861,64 @@ def main():
 
     # 5: Dense Low-Rank LDS
     print("\n=== Training dense_lowrank_lds (z_dim=32) ===", flush=True)
-    torch.manual_seed(42)
+    torch.manual_seed(int(args.seed))
     d_lds = DenseLowRankLDS(n_neurons=300, z_dim=32)
-    wt = _train_pytorch_ssm(d_lds, _ssm_loss, (y_tr, m_tr, st_tr), (y_va, m_va, st_va), epochs=args.epochs, lr=3e-3)
-    po, pz, p1, p5 = d_lds.predict_all_tasks(y_te, m_te, st_te, pre_vols=10)
-    res = _pack_model_result(y_te_np, m_te_np, st_te_np, po, pz, p1, p5, adj, np_adj, wt)
+    wt = _train_pytorch_ssm(
+        d_lds, _ssm_loss, (y_tr, m_tr, st_tr), (y_va, m_va, st_va),
+        epochs=args.epochs, lr=3e-3, device=device, seed=int(args.seed),
+    )
+    po, pz, p1, p5 = d_lds.predict_all_tasks(y_te_dev, m_te_dev, st_te_dev, pre_vols=pre_vols)
+    res = _pack_model_result(y_te_np, m_te_np, st_te_np, po, pz, p1, p5, adj, np_adj, wt, **pack_kw)
     results["models"]["dense_lowrank_lds"] = res
     print(f"  dense_lowrank_lds: open post_inlier_r2={res['open_loop'].get('post_inlier_r2'):.4f} "
-          f"1step_inlier_r2={res['online_filtering']['step1_0.5s']['inlier_r2']:.4f} ({wt:.1f}s)", flush=True)
+          f"1step_inlier_r2={res['online_filtering']['step1_0.5s']['inlier_r2']:.4f} "
+          f"evoked_hop1_r2={res['intervention'].get('evoked_hop1_r2', 0):.5f} ({wt:.1f}s)", flush=True)
 
     # 6: Strictly Causal DMM
-    print("\n=== Training dmm_svi (z_dim=32, causal combiner) ===", flush=True)
-    dmm, wt = train_causal_dmm(y_tr, m_tr, st_tr, y_va, m_va, st_va, epochs=args.dmm_epochs)
-    po, pz, p1, p5 = dmm.predict_all_tasks(y_te, m_te, st_te, pre_vols=10, n_samples=args.num_samples)
-    res = _pack_model_result(y_te_np, m_te_np, st_te_np, po, pz, p1, p5, adj, np_adj, wt)
-    results["models"]["dmm_svi"] = res
-    print(f"  dmm_svi: open post_inlier_r2={res['open_loop'].get('post_inlier_r2'):.4f} "
-          f"1step_inlier_r2={res['online_filtering']['step1_0.5s']['inlier_r2']:.4f} ({wt:.1f}s)", flush=True)
+    if int(args.dmm_epochs) > 0:
+        print("\n=== Training dmm_svi (z_dim=32, causal combiner) ===", flush=True)
+        dmm, wt = train_causal_dmm(
+            y_tr, m_tr, st_tr, y_va, m_va, st_va,
+            epochs=args.dmm_epochs, device=device, seed=int(args.seed),
+        )
+        po, pz, p1, p5 = dmm.predict_all_tasks(
+            y_te_dev, m_te_dev, st_te_dev, pre_vols=pre_vols, n_samples=args.num_samples
+        )
+        res = _pack_model_result(y_te_np, m_te_np, st_te_np, po, pz, p1, p5, adj, np_adj, wt, **pack_kw)
+        results["models"]["dmm_svi"] = res
+        print(f"  dmm_svi: open post_inlier_r2={res['open_loop'].get('post_inlier_r2'):.4f} "
+              f"1step_inlier_r2={res['online_filtering']['step1_0.5s']['inlier_r2']:.4f} "
+              f"evoked_hop1_r2={res['intervention'].get('evoked_hop1_r2', 0):.5f} ({wt:.1f}s)", flush=True)
 
     # 7: Causal GRU
     print("\n=== Training causal_gru (hidden=128) ===", flush=True)
-    torch.manual_seed(42)
+    torch.manual_seed(int(args.seed))
     gru = CausalGRU(n_neurons=300, hidden_dim=128)
-    wt = _train_pytorch_ssm(gru, _ssm_loss, (y_tr, m_tr, st_tr), (y_va, m_va, st_va), epochs=args.epochs, lr=3e-3)
-    po, pz, p1, p5 = gru.predict_all_tasks(y_te, m_te, st_te, pre_vols=10)
-    res = _pack_model_result(y_te_np, m_te_np, st_te_np, po, pz, p1, p5, adj, np_adj, wt)
+    wt = _train_pytorch_ssm(
+        gru, _ssm_loss, (y_tr, m_tr, st_tr), (y_va, m_va, st_va),
+        epochs=args.epochs, lr=3e-3, device=device, seed=int(args.seed),
+    )
+    po, pz, p1, p5 = gru.predict_all_tasks(y_te_dev, m_te_dev, st_te_dev, pre_vols=pre_vols)
+    res = _pack_model_result(y_te_np, m_te_np, st_te_np, po, pz, p1, p5, adj, np_adj, wt, **pack_kw)
     results["models"]["causal_gru"] = res
     print(f"  causal_gru: open post_inlier_r2={res['open_loop'].get('post_inlier_r2'):.4f} "
-          f"1step_inlier_r2={res['online_filtering']['step1_0.5s']['inlier_r2']:.4f} ({wt:.1f}s)", flush=True)
+          f"1step_inlier_r2={res['online_filtering']['step1_0.5s']['inlier_r2']:.4f} "
+          f"evoked_hop1_r2={res['intervention'].get('evoked_hop1_r2', 0):.5f} ({wt:.1f}s)", flush=True)
 
     # 8: Saved Fold-0 Phase 1.5 S2 & Phase 2.5 S2 (intact + shuffle7)
-    for label, ckpt, ex, sh in [
-        ("phase15_f0_s2_intact", f"{RUNS_BASE}/p15_5f_s2/fold0/intact_seed42/vae_epoch_10.pt", False, None),
-        ("phase15_f0_s2_shuffle7", f"{RUNS_BASE}/p15_5f_s2/fold0/shuffle7_seed42/vae_epoch_10.pt", False, 7),
-        ("phase25_f0_s2_intact", f"{RUNS_BASE}/p25_f0_s2/fold0/intact_seed42/vae_epoch_10.pt", True, None),
-        ("phase25_f0_s2_shuffle7", f"{RUNS_BASE}/p25_f0_s2/fold0/shuffle7_seed42/vae_epoch_10.pt", True, 7),
-    ]:
-        print(f"\n=== Re-evaluating {label} ===", flush=True)
-        res = _eval_saved_physics_ckpt(ckpt, dataset, te_idx, adj, np_adj, ex, sh, num_samples=args.num_samples)
-        results["models"][label] = res
-        print(f"  {label}: open post_inlier_r2={res['open_loop'].get('post_inlier_r2'):.4f} "
-              f"evoked_hop1_r2={res['intervention'].get('evoked_hop1_r2', 0):.5f} "
-              f"kernel_hop1_r={res['intervention'].get('kernel_hop1_r', 0):.4f}", flush=True)
+    if not args.skip_saved_physics:
+        for label, ckpt, ex, sh in [
+            ("phase15_f0_s2_intact", f"{RUNS_BASE}/p15_5f_s2/fold0/intact_seed42/vae_epoch_10.pt", False, None),
+            ("phase15_f0_s2_shuffle7", f"{RUNS_BASE}/p15_5f_s2/fold0/shuffle7_seed42/vae_epoch_10.pt", False, 7),
+            ("phase25_f0_s2_intact", f"{RUNS_BASE}/p25_f0_s2/fold0/intact_seed42/vae_epoch_10.pt", True, None),
+            ("phase25_f0_s2_shuffle7", f"{RUNS_BASE}/p25_f0_s2/fold0/shuffle7_seed42/vae_epoch_10.pt", True, 7),
+        ]:
+            print(f"\n=== Re-evaluating {label} ===", flush=True)
+            res = _eval_saved_physics_ckpt(ckpt, dataset, te_idx, adj, np_adj, ex, sh, num_samples=args.num_samples)
+            results["models"][label] = res
+            print(f"  {label}: open post_inlier_r2={res['open_loop'].get('post_inlier_r2'):.4f} "
+                  f"evoked_hop1_r2={res['intervention'].get('evoked_hop1_r2', 0):.5f} "
+                  f"kernel_hop1_r={res['intervention'].get('kernel_hop1_r', 0):.4f}", flush=True)
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w") as fh:
