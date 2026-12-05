@@ -192,7 +192,7 @@ def make_fig2_mechanisms() -> None:
     ax.grid(axis="x", linestyle=":", alpha=0.4)
     ax.legend(loc="lower right", frameon=True)
 
-    # Panel (c): Learned polarity & cross-fold Spearman identifiability
+    # Panel (c): Historical release-midpoint proxy and posterior rank agreement (not E/I labels)
     ax = axes[2]
     pol = mc["learned_polarity_15models"]
     sp = mc["cross_model_spearman_15models"]
@@ -201,25 +201,25 @@ def make_fig2_mechanisms() -> None:
     frac_m = [100.0 * pol[k]["c4_frac_excitatory"]["mean"] for k, _ in nt_keys]
     frac_s = [100.0 * pol[k]["c4_frac_excitatory"]["std"] for k, _ in nt_keys]
     bars = ax.bar(xp, frac_m, yerr=frac_s, color=[C_C4, C_GOLD, C_BASE, C_DISJ], alpha=0.9, capsize=3)
-    ax.axhline(50.0, color="#555555", linestyle="--", linewidth=0.9, label="50% E/I neutral")
+    ax.axhline(50.0, color="#555555", linestyle="--", linewidth=0.9, label="50% reference")
     for bar, v, err in zip(bars, frac_m, frac_s):
         ax.text(bar.get_x() + bar.get_width() / 2, v + err + 2.0, f"{v:.1f}%", ha="center", va="bottom", fontsize=8)
     ax.set_xticks(xp)
     ax.set_xticklabels([f"{k}\n(n={n})" for k, n in nt_keys])
-    ax.set_ylabel("Excitatory Edges % (E_rev > V_rest)")
+    ax.set_ylabel("Positive proxy (%)\nE_rev > presynaptic release midpoint")
     ax.set_ylim(0, 118)
-    ax.set_title("(c) Learned Polarity & Cross-Fold Stability")
+    ax.set_title("(c) Historical proxy (not E/I classification)")
     ax.grid(axis="y", linestyle=":", alpha=0.4)
     txt = (
-        f"Cross-fold Spearman ρ:\n"
+        f"Rank agreement (Spearman ρ):\n"
         f"• E_rev: {sp['e_rev_cross_fold']['mean']:.3f}\n"
-        f"• log(g_syn): {sp['log_gsyn_all_pairs']['mean']:.3f}\n"
+        f"• log(g_syn), all pairs: {sp['log_gsyn_all_pairs']['mean']:.3f}\n"
         f"• log(g_max): {sp['log_gmax_cross_fold']['mean']:.3f}"
     )
     ax.text(0.97, 0.96, txt, transform=ax.transAxes, ha="right", va="top",
             fontsize=8, bbox=dict(boxstyle="round,pad=0.35", facecolor="#F8F9FA", edgecolor="#CCCCCC"))
 
-    fig.savefig(FIG_DIR / "fig_p9c_5fold_mechanisms.png")
+    fig.savefig(FIG_DIR / "fig_p9c_5fold_mechanisms_labeled.svg")
     plt.close(fig)
 
 

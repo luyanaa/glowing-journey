@@ -18,6 +18,8 @@
 - **Generalization & bounded negatives (§7.1, §7.4–7.6):** WT-trained `c4_ep8` transfers zero-shot to `unc-31` (`527` trials, `evoked_hop1_r2 = 0.03845±0.00524`, `obs_k = 0.11496±0.02077`). Joint inference finds relative neuropeptide suppression (`P(γ_np < γ_ma) = 0.967–0.997`), but does not resolve the absolute multiplier or recover matched `ΔK` curves. On Toyoshima NaCl, the Phase 10 model predicts sensory ON/OFF responses given signed inputs; absolute 1-hop R² remains near zero (`−0.00053`).
 - **Phase 11 decisions (§8):** `ttt_c` improved direct stimulus prediction without improving 1-hop propagation; the Wave 3 candidate failed the Fold-0 gate. The direction-aware Toyoshima rerun recovered sensory responses and positive downstream R², but the disjoint connectome beat the intact one in all three folds. The transfer did not advance.
 
+- **Observation and recovery limits (§8.4):** Held-out independent-recording kernel shape agreement is weak (Pearson r = 0.0398 versus 0.0042 at matched pseudo-onsets); only 270/5,044 wired pairs meet the coverage gates in any fold (42 in all five). In one matched synthetic truth and seed, clean 1-hop kernel MSE fell by 95.06% versus unfitted prior medians even with the actual mask and Randi-like noise, whereas high-support chemical parameter recovery remained partial even under full coverage and low noise. These are model-specific diagnostic results, not a biological noise ceiling or proof of structural non-identifiability. No further Randi single-edge polarity or timing tuning is warranted on the current recordings.
+
 > **Historical note (2026-11-19 single-fold baseline):** Earlier exploratory runs used a 60-frame (`pre_vols=10`) Randi split (11 worms, 329 trials) prior to `--causal-preprocess`, `pre40`, and the symmetric gap-junction fix. That historical benchmark (`v5 edge e2`: `post_inlier_R² = 0.1202`, `hop1_R² = 0.0736`, `hop1_r = 0.291`, `stim_r = 0.388`, `unconnected_r = 0.316`, `RMSE = 0.1744`) is preserved below for provenance.
 
 ---
@@ -742,7 +744,7 @@ These are not fixed by the current report; they are constraints on how the numbe
 - Repository: `/Users/yanlu/Documents/glowing-journey`
 - v3 experiments correspond to commit `e26d99c`.
 - The v4/v5 per-neuron kinetics, per-edge release, warm-start, and validation-split changes are included in this commit.
-- Regression tests: `pytest -q tests/test_pipeline.py` → **63 passed, 2 skipped**.
+- Historical regression-test result (pre-Phase 11): `pytest -q tests/test_pipeline.py` → **63 passed, 2 skipped**. This is not a test result for the final Phase 11 revision. The current suite also includes `tests/test_toyoshima_concentration_transfer.py`; run `python -m pytest -q tests` in an environment with the repository dependencies before release. A fresh full-suite result for the final revision is not recorded here.
 - `utils.ToyoshimaLoader` and `--source toyoshima` are integrated into `pyro_svi_vae.py`; the loader has a synthetic-fixture test and one-recording smoke test (47 trials from sample 1).
 - `--test-size` controls the recording-grouped test fraction; `--dataset-cache` accepts a prebuilt Toyoshima cache.
 - P0 protocol tools: `tools/run_nested_protocol.py` and `tools/eval_checkpoint.py`; `pyro_svi_vae.py --split-file` consumes the generated fold JSON. The gate metric is `evoked_hop1_r2`, now computed from paired counterfactual rollouts.
@@ -769,33 +771,37 @@ or use `glowing-journey_runs/.../cache/randi_trials_v3_f16.npz` directly.
 
 ## 5. Conclusions and Next Steps
 
-### Conclusions
+### Final conclusions (through Phase 11, 2026-12-05)
+
+1. **Primary model:** freeze `c4_ep8` for Randi WT open-loop prediction. Five-fold recording-grouped evaluation gives evoked 1-hop R² = 0.03209 ± 0.00639, observed-kernel R² = 0.11509 ± 0.01323 and post-inlier R² = 0.15778 ± 0.01408. The intact-minus-disjoint 1-hop gap is +0.02649 ± 0.00581. The comparison supports a predictive advantage over the implemented controls, not a literature-wide state-of-the-art claim or identification of individual edges; the disjoint null does not match per-neuron degree.
+2. **Mechanistic interpretation:** both chemical and electrical pathways contribute to prediction in paired in-silico ablations (§7.3). Do not infer biological synergy from sums of R². Use the three distinct Phase 11 readouts (§8.1): driving force at the postsynaptic operating point, local voltage-step Jacobian, and model-predicted GCaMP kernel AUC. None is a measured synaptic excitatory/inhibitory label.
+3. **Separate prediction tasks:** online observation-conditioned forecasting is not open-loop stimulus propagation. Keep zero-shot `c4_ep8` as the primary model; `ttt_c` is an optional direct-stimulus calibration candidate, not a propagation upgrade. Historical TTT-D promotion was limited to its local Fold-0 screen and the subsequent joint retention gate failed (§6.6, §8.2).
+4. **Generalization:** WT-to-`unc-31` zero-shot prediction transfers, but absolute NP/MA suppression and matched genotype-difference kernels are not recovered. The corrected concentration-aware Toyoshima transfer improves sensory direction prediction but fails the intact-versus-disjoint downstream gate in all three folds (§8.2).
+5. **Recovery limits:** held-out recording repeatability is weak and high-support pairs are scarce. The matched synthetic grid shows substantial clean-kernel recovery but only partial chemical parameter recovery, even under full coverage and low noise. This one-truth, one-seed diagnostic does not distinguish optimization, model mismatch and non-identifiability or establish a universal noise ceiling (§8.4).
+6. **Architecture decision:** the Wave 3 gate failed. No new architecture was promoted. Preserve the negative results and keep the frozen Randi model unchanged.
+
+### Next experiments / stopping rule
+
+The current Randi architecture and parameter-tuning phase is closed. Do not tune single-edge polarity, chemical delays, receptor priors or extrasynaptic capacity further on the same recordings merely to improve reused outer-fold scores. If independent data establish repeatability in a specific stratum and controlled recovery supports a mechanism, follow the matched, predeclared one-change test and recording-level uncertainty protocol in [§8.5](#85-next-experiments). New recordings are required for independent confirmation. Any future online-forecasting comparison must use matched information horizons, and any biological interpretation must retain the distinctions in §8.1.
+
+### Historical conclusions through Phase 10 (not current recommendations)
+
+The following numbered observations preserve the earlier experimental trajectory. They concern different checkpoints, metric definitions and protocols; the final conclusions above and §§7–8 supersede their former promotion decisions.
 
 1. Option 1 (removing the tanh wall with sane `e_rev/g_max` scales) has a small, reproducible independent gain: hop1 amplitude 0.062→0.107 and hop1_R² turns positive for the first time.
 2. Option 2 (strictly causal pre-stim encoder) is the largest single gain: post_inlier_R² 0.0479→0.1114, and after artifact cleanup no gate is needed.
 3. Per-neuron calcium kinetics (v4) gives a small hop1 amplitude/R² gain but does not fix peak timing.
 4. Per-edge release residuals (v5 e2) push hop1_R² to 0.0736, but must be early-stopped at 2 epochs; further training degrades the result.
-5. The current bottleneck is **1-hop amplitude (~0.26× historically, ~0.10× in the Phase 8A observer)** and peak-time/phase errors in some neurons, not another saturation wall.
-6. Under the current symmetric-gap code, a fresh Randi 20-epoch model gives `post_inlier_R²=0.1007` and `hop1_R²=0.0676`; this is weaker than the historical v5 warm-start result. The gap fix itself costs about 5–6% on these metrics in the adapter comparison, and the rest is training-protocol difference.
+5. At those historical checkpoints the reported bottleneck was **1-hop amplitude (~0.26× historically, ~0.10× in the Phase 8A observer)** and peak-time/phase errors in some neurons, not another saturation wall.
+6. Under the then-current symmetric-gap code, a fresh Randi 20-epoch model gives `post_inlier_R²=0.1007` and `hop1_R²=0.0676`; this is weaker than the historical v5 warm-start result. The gap fix itself costs about 5–6% on these metrics in the adapter comparison, and the rest is training-protocol difference.
 7. Toyoshima after the route-B loader rewrite is still weak (`post_inlier_R²=0.0236`, `hop1_R²=0.0356`, `unconn_r=0.141`), although polarity is directionally correct and `stim_r` rises to 0.286. It is not cross-dataset generalization.
-8. The route-A connectome shuffle does not degrade post-stim or 1-hop metrics (`post_inlier_R² 0.0891→0.0889`, `hop1_r 0.260→0.258`, `hop1_R² 0.0451→0.0547`), while stimulus correlation drops (`stim_r 0.402→0.249`). The evoked gate is also negative (`evoked_hop1_R² 0.0310→0.0378`, Δ=-0.0068). The earlier route-A observation was therefore not sufficient evidence for topology-specific propagation; the Phase 8A disjoint-shuffle continuation provides a cleaner but still Fold-0 diagnostic.
+8. The route-A connectome shuffle does not degrade post-stim or 1-hop metrics (`post_inlier_R² 0.0891→0.0889`, `hop1_r 0.260→0.258`, `hop1_R² 0.0451→0.0547`), while stimulus correlation drops (`stim_r 0.402→0.249`). The evoked gate is also negative (`evoked_hop1_R² 0.0310→0.0378`, Δ=-0.0068). The earlier route-A observation was therefore not sufficient evidence for topology-specific propagation; the subsequent Phase 8A and Phase 9 disjoint-shuffle comparisons are reported in §§6–7.
 9. The P0-v1 30-run gate is **invalidated** by the lr/save/val-selection and constant-baseline defects above. Its numbers are provenance only. P0-v2 Fold 0 was run with lr 5e-3, save every 5, validation-selected checkpoints, and linear detrending: `stim_r` remained 0.246–0.289 (target ≥0.38), and the no-prestim diagnostic did not produce a credible positive evoked 1-hop signal.
-10. **Phase 8A observer is the completed current Fold-0 result:** three intact seeds give `post_inlier_r2=0.13569±0.00326`, `evoked_hop1_r2=0.01964±0.00366`, and `kernel_hop1_r2=0.07498±0.01633`; the disjoint observer shuffle7 difference is `+0.01387` in `evoked_hop1_r2`.
-11. **Causal TTT-D and progressive TTT both pass the local promotion gate:** TTT-D raises `evoked_stim_r2` by `+0.04365` and `kernel_hop1_r2` by `+0.01170`, while progressive raises `evoked_stim_r2` by `+0.04439` and `kernel_hop1_r2` by `+0.00538`. TTT-D is the conservative default because its hop1-R² decrease (`−0.00034`) is smaller than progressive's (`−0.00112`). Neither closes the amplitude bottleneck.
+10. **Historical Phase 8A observer Fold-0 result:** three intact seeds give `post_inlier_r2=0.13569±0.00326`, `evoked_hop1_r2=0.01964±0.00366`, and `kernel_hop1_r2=0.07498±0.01633`; the disjoint observer shuffle7 difference is `+0.01387` in `evoked_hop1_r2`.
+11. **Causal TTT-D and progressive TTT both pass the local promotion gate:** TTT-D raises `evoked_stim_r2` by `+0.04365` and `kernel_hop1_r2` by `+0.01170`, while progressive raises `evoked_stim_r2` by `+0.04439` and `kernel_hop1_r2` by `+0.00538`. TTT-D was provisionally preferred for that Fold-0 observer checkpoint because its hop1-R² decrease (`−0.00034`) was smaller than progressive's (`−0.00112`). Neither closed the amplitude bottleneck; the later matched gate failed (§6.6), and neither method is the current default.
 12. The first full Phase 8A Kaggle execution failed to reach packaging and was retained as an explicit incomplete-run record; the later continuation completed observer, TTT-D, progressive TTT, and final archives. These are separate execution outcomes and must not be conflated.
-13. **Phase 9–10 Final Resolution (2026-12-04):** Full 5-fold confirmation establishes Stage-2b joint connectome + observer polish (`c4_ep8`) as the reproducible zero-shot WT SOTA (`evoked_hop1_r2 = 0.03209±0.00639`, `kernel_hop1_observed_r2 = 0.11509±0.01323`, beating all 10 matched `pre40` baselines and beating `H/off` in `13/15` intact pairs on 1-hop and `15/15` on 2-hop/NP-exclusive while cutting `Δunconnected_r2` by `-55.6%`). Mechanistic audits confirm super-additive chemical + gap-junction contributions, canonical ACh/Glu/GABA polarity, and cross-fold parameter Spearman stability (`0.726–0.870`). WT-trained `c4_ep8` transfers zero-shot to `unc-31` (`0.03845`), whereas `P9-A`, `P9-B/C6`, `P10-A`, `P10-B`, explicit `WT + unc-31` `ΔK` curve recovery, and Toyoshima 1-hop magnitude (`-0.00053`) represent clean bounded negative/mixed findings (§7).
+13. **Phase 9–10 (2026-12-04):** The five-fold `c4_ep8` result exceeds the ten implemented matched `pre40` baselines on evoked 1-hop R² and improves on `H/off`. Both chemical and gap pathways contribute to prediction in paired ablations; the contrasts do not demonstrate biological synergy or decompose explained variance. Historical release-midpoint polarity statistics are not excitatory/inhibitory labels. The corrected driving-force, Jacobian and functional-response results are in §8.1; cross-fold parameter ranking is not ground-truth recovery.
 
-### Recommended next round
-
-- For Phase 8A, test fixed unit leak versus the retained Stage-1 heterogeneous leak posterior, crossed with pre-stimulus physiological state updates on versus off. Keep latent/artifact assimilation active in both arms. Retrain under one Stage-2 revision with matched initial checkpoints, seeds, split, and loss weights. The inference-time cuts identify sensitivities but do not estimate this training interaction.
-- Choose checkpoints and set any trade-off constraints on recording-grouped validation before scoring the locked test set. Track `post_inlier_r2`, evoked hop1 R², amplitude and correlation together; assess latency and AUC separately with an observation-aware kernel metric. Try new release delays or extrasynaptic capacity only if this matched comparison leaves substantial propagation error.
-- Keep `ttt_d` as the current causal adaptation default for this Fold-0 observer checkpoint; do not promote progressive TTT over it without a multi-seed comparison.
-- Before five-fold expansion, compare intact and disjoint arms trained with one revision and one auxiliary update schedule. Also test a null that preserves each neuron's wired degree and the chemical/gap union density, or explicitly bound what can be inferred without those constraints.
-- For `unc-31`, compare zero-shot, Tier-1-calibrated, and pathway-specific ablation predictions on the **same held-out recordings**. Check whether predicted WT-minus-mutant kernels reproduce the measured differences on matched pairs, not just whether overall hop1 R² is positive.
-- Keep all failed/incomplete Kaggle runs in the provenance tree; do not overwrite them with successful continuation outputs.
-- Any new scheme must use a fixed split seed, 16 samples, report mean±std over at least three training seeds, and use a worm-level independent validation set. Do not select models with the same-pool random 15% holdout again.
-- Before further Randi tuning: lock a historical benchmark; use `--causal-preprocess` for any causal claim; keep the symmetric gap-junction fix; and use `--stim-actuator`/`--per-neuron-stim-gain` if latency/gain is interpreted mechanistically.
-- Then run the Toyoshima NaCl dataset as a second experiment (`--source toyoshima`) with the same locked evaluation discipline.
 
 ---
 
@@ -1065,7 +1071,9 @@ Key findings from the complete 5-fold benchmark:
 
 Using the 30 trained intact `H/off` and `c4_ep8` checkpoints across Folds 0–4 ([historical audit](data/phase9c_5fold/p9c_5fold_mechanisms.json), [Phase 11 corrected audit](data/phase11/audit_5fold_mechanisms_corrected.json)). The Phase 11 run verified exact Fold-0 `seed42` parity for 1-hop R² (`0.04459275`).
 
-![5-Fold Mechanistic Audits: Chem vs Gap, Edge Classes, and Historical Release-Midpoint Polarity Proxy](figures/fig_p9c_5fold_mechanisms.png)
+![5-Fold Mechanistic Audits: Chemical vs Gap, Edge Classes, and Historical Release-Midpoint Proxy (not E/I classification)](figures/fig_p9c_5fold_mechanisms_labeled.svg)
+
+The [original historical PNG](figures/fig_p9c_5fold_mechanisms.png) is retained for provenance only; its panel (c) used misleading excitatory/polarity wording. The labeled figure above uses the same archived metrics, not new measurements.
 
 1. **Paired In-Silico Chemical vs. Gap-Junction Ablations (15 intact `c4_ep8` models on identical posterior & `ssm_eps` draws):**
 

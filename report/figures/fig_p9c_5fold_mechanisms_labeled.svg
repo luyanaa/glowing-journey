@@ -1,0 +1,169 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 510" role="img" aria-labelledby="title desc">
+<title id="title">Five-fold mechanistic audit, corrected historical proxy label</title>
+<desc id="desc">Archived ablation and class performance with standard deviations; panel C is a historical presynaptic release-midpoint proxy, not excitatory or inhibitory classification.</desc>
+<rect width="1240" height="510" fill="white"/>
+<g font-family="Arial, sans-serif" fill="#203044">
+<text x="24" y="28" font-size="17" font-weight="bold">(a) Chemical / gap ablation</text>
+<text x="429" y="28" font-size="17" font-weight="bold">(b) 1-hop by synapse class</text>
+<text x="852" y="28" font-size="17" font-weight="bold">(c) Historical release-midpoint proxy</text>
+<text x="852" y="49" font-size="13" font-weight="bold" fill="#a43e32">NOT an excitatory/inhibitory classification</text>
+<line x1="55" y1="356.8918918918919" x2="393" y2="356.8918918918919" stroke="#e1e5ea" stroke-width="1"/>
+<text x="49" y="360.8918918918919" text-anchor="end" font-size="12">-0.04</text>
+<line x1="55" y1="292.02702702702703" x2="393" y2="292.02702702702703" stroke="#465465" stroke-width="1"/>
+<text x="49" y="296.02702702702703" text-anchor="end" font-size="12">0.00</text>
+<line x1="55" y1="227.16216216216216" x2="393" y2="227.16216216216216" stroke="#e1e5ea" stroke-width="1"/>
+<text x="49" y="231.16216216216216" text-anchor="end" font-size="12">0.04</text>
+<line x1="55" y1="162.2972972972973" x2="393" y2="162.2972972972973" stroke="#e1e5ea" stroke-width="1"/>
+<text x="49" y="166.2972972972973" text-anchor="end" font-size="12">0.08</text>
+<line x1="55" y1="97.43243243243245" x2="393" y2="97.43243243243245" stroke="#e1e5ea" stroke-width="1"/>
+<text x="49" y="101.43243243243245" text-anchor="end" font-size="12">0.12</text>
+<rect x="85" y="239.98379767627665" width="20" height="52.04322935075038" fill="#276ba0"/>
+<line x1="95" y1="250.34279296119882" x2="95" y2="229.62480239135445" stroke="#293846" stroke-width="1"/>
+<line x1="91" y1="250.34279296119882" x2="99" y2="250.34279296119882" stroke="#293846" stroke-width="1"/>
+<line x1="91" y1="229.62480239135445" x2="99" y2="229.62480239135445" stroke="#293846" stroke-width="1"/>
+<rect x="108" y="105.38890848113795" width="20" height="186.63811854588909" fill="#88b7db"/>
+<line x1="118" y1="126.83805436751027" x2="118" y2="83.93976259476568" stroke="#293846" stroke-width="1"/>
+<line x1="114" y1="126.83805436751027" x2="122" y2="126.83805436751027" stroke="#293846" stroke-width="1"/>
+<line x1="114" y1="83.93976259476568" x2="122" y2="83.93976259476568" stroke="#293846" stroke-width="1"/>
+<text x="106" y="385" text-anchor="middle" font-size="11">Full</text>
+<rect x="167" y="264.67365202329506" width="20" height="27.35337500373197" fill="#276ba0"/>
+<line x1="177" y1="270.3904089439077" x2="177" y2="258.9568951026824" stroke="#293846" stroke-width="1"/>
+<line x1="173" y1="270.3904089439077" x2="181" y2="270.3904089439077" stroke="#293846" stroke-width="1"/>
+<line x1="173" y1="258.9568951026824" x2="181" y2="258.9568951026824" stroke="#293846" stroke-width="1"/>
+<rect x="190" y="200.31460622392945" width="20" height="91.71242080309759" fill="#88b7db"/>
+<line x1="200" y1="223.45846744810268" x2="200" y2="177.17074499975618" stroke="#293846" stroke-width="1"/>
+<line x1="196" y1="223.45846744810268" x2="204" y2="223.45846744810268" stroke="#293846" stroke-width="1"/>
+<line x1="196" y1="177.17074499975618" x2="204" y2="177.17074499975618" stroke="#293846" stroke-width="1"/>
+<text x="188" y="385" text-anchor="middle" font-size="11">Gap only</text>
+<rect x="249" y="273.2438181246279" width="20" height="18.78320890239911" fill="#276ba0"/>
+<line x1="259" y1="280.96742072351833" x2="259" y2="265.52021552573757" stroke="#293846" stroke-width="1"/>
+<line x1="255" y1="280.96742072351833" x2="263" y2="280.96742072351833" stroke="#293846" stroke-width="1"/>
+<line x1="255" y1="265.52021552573757" x2="263" y2="265.52021552573757" stroke="#293846" stroke-width="1"/>
+<rect x="272" y="221.5471318829072" width="20" height="70.47989514411984" fill="#88b7db"/>
+<line x1="282" y1="246.31964545937802" x2="282" y2="196.77461830643637" stroke="#293846" stroke-width="1"/>
+<line x1="278" y1="246.31964545937802" x2="286" y2="246.31964545937802" stroke="#293846" stroke-width="1"/>
+<line x1="278" y1="196.77461830643637" x2="286" y2="196.77461830643637" stroke="#293846" stroke-width="1"/>
+<text x="270" y="385" text-anchor="middle" font-size="11">Chem only</text>
+<rect x="331" y="292.02702702702703" width="20" height="9.380461368348847" fill="#276ba0"/>
+<line x1="341" y1="305.8155638813855" x2="341" y2="296.9994129093662" stroke="#293846" stroke-width="1"/>
+<line x1="337" y1="305.8155638813855" x2="345" y2="305.8155638813855" stroke="#293846" stroke-width="1"/>
+<line x1="337" y1="296.9994129093662" x2="345" y2="296.9994129093662" stroke="#293846" stroke-width="1"/>
+<rect x="354" y="292.02702702702703" width="20" height="43.34220689631803" fill="#88b7db"/>
+<line x1="364" y1="356.1287784287843" x2="364" y2="314.6096894179058" stroke="#293846" stroke-width="1"/>
+<line x1="360" y1="356.1287784287843" x2="368" y2="356.1287784287843" stroke="#293846" stroke-width="1"/>
+<line x1="360" y1="314.6096894179058" x2="368" y2="314.6096894179058" stroke="#293846" stroke-width="1"/>
+<text x="352" y="385" text-anchor="middle" font-size="11">Wired off</text>
+<rect x="63" y="407" width="15" height="12" fill="#276ba0"/>
+<text x="83" y="417" font-size="12">Evoked 1-hop R²</text>
+<rect x="63" y="429" width="15" height="12" fill="#88b7db"/>
+<text x="83" y="439" font-size="12">Observed 1-hop kernel R²</text>
+<text x="63" y="461" font-size="12">Mean ± SD across five folds</text>
+<line x1="546.4705882352941" y1="65" x2="546.4705882352941" y2="365" stroke="#e1e5ea" stroke-width="1"/>
+<text x="546.4705882352941" y="384" text-anchor="middle" font-size="11">-0.08</text>
+<line x1="612.3529411764706" y1="65" x2="612.3529411764706" y2="365" stroke="#e1e5ea" stroke-width="1"/>
+<text x="612.3529411764706" y="384" text-anchor="middle" font-size="11">-0.04</text>
+<line x1="678.2352941176471" y1="65" x2="678.2352941176471" y2="365" stroke="#465465" stroke-width="1"/>
+<text x="678.2352941176471" y="384" text-anchor="middle" font-size="11">0.00</text>
+<line x1="744.1176470588235" y1="65" x2="744.1176470588235" y2="365" stroke="#e1e5ea" stroke-width="1"/>
+<text x="744.1176470588235" y="384" text-anchor="middle" font-size="11">0.04</text>
+<line x1="810" y1="65" x2="810" y2="365" stroke="#e1e5ea" stroke-width="1"/>
+<text x="810" y="384" text-anchor="middle" font-size="11">0.08</text>
+<text x="523" y="90" text-anchor="end" font-size="12">Chem+Gap</text>
+<rect x="678.2352941176471" y="74" width="88.35243968463874" height="13" fill="#a5aeb9"/>
+<line x1="734.926165563415" y1="80" x2="798.2493020411566" y2="80" stroke="#293846" stroke-width="1"/>
+<line x1="734.926165563415" y1="77" x2="734.926165563415" y2="83" stroke="#293846" stroke-width="1"/>
+<line x1="798.2493020411566" y1="77" x2="798.2493020411566" y2="83" stroke="#293846" stroke-width="1"/>
+<rect x="678.2352941176471" y="90" width="91.78600122035334" height="13" fill="#276ba0"/>
+<line x1="739.8014067814311" y1="96" x2="800.2411838945698" y2="96" stroke="#293846" stroke-width="1"/>
+<line x1="739.8014067814311" y1="93" x2="739.8014067814311" y2="99" stroke="#293846" stroke-width="1"/>
+<line x1="800.2411838945698" y1="93" x2="800.2411838945698" y2="99" stroke="#293846" stroke-width="1"/>
+<text x="523" y="138" text-anchor="end" font-size="12">Glu only</text>
+<rect x="678.2352941176471" y="122" width="57.73433915788178" height="13" fill="#a5aeb9"/>
+<line x1="708.920672720865" y1="128" x2="763.0185938301926" y2="128" stroke="#293846" stroke-width="1"/>
+<line x1="708.920672720865" y1="125" x2="708.920672720865" y2="131" stroke="#293846" stroke-width="1"/>
+<line x1="763.0185938301926" y1="125" x2="763.0185938301926" y2="131" stroke="#293846" stroke-width="1"/>
+<rect x="678.2352941176471" y="138" width="58.246345637903914" height="13" fill="#276ba0"/>
+<line x1="709.0148738840094" y1="144" x2="763.9484056270926" y2="144" stroke="#293846" stroke-width="1"/>
+<line x1="709.0148738840094" y1="141" x2="709.0148738840094" y2="147" stroke="#293846" stroke-width="1"/>
+<line x1="763.9484056270926" y1="141" x2="763.9484056270926" y2="147" stroke="#293846" stroke-width="1"/>
+<text x="523" y="186" text-anchor="end" font-size="12">Mixed/Other</text>
+<rect x="678.2352941176471" y="170" width="52.79317433485744" height="13" fill="#a5aeb9"/>
+<line x1="717.4437687974273" y1="176" x2="744.6131681075817" y2="176" stroke="#293846" stroke-width="1"/>
+<line x1="717.4437687974273" y1="173" x2="717.4437687974273" y2="179" stroke="#293846" stroke-width="1"/>
+<line x1="744.6131681075817" y1="173" x2="744.6131681075817" y2="179" stroke="#293846" stroke-width="1"/>
+<rect x="678.2352941176471" y="186" width="52.18380107545488" height="13" fill="#276ba0"/>
+<line x1="716.6547465076196" y1="192" x2="744.1834438785843" y2="192" stroke="#293846" stroke-width="1"/>
+<line x1="716.6547465076196" y1="189" x2="716.6547465076196" y2="195" stroke="#293846" stroke-width="1"/>
+<line x1="744.1834438785843" y1="189" x2="744.1834438785843" y2="195" stroke="#293846" stroke-width="1"/>
+<text x="523" y="234" text-anchor="end" font-size="12">Gap only</text>
+<rect x="678.2352941176471" y="218" width="45.05805647410682" height="13" fill="#a5aeb9"/>
+<line x1="698.2313707976991" y1="224" x2="748.3553303858087" y2="224" stroke="#293846" stroke-width="1"/>
+<line x1="698.2313707976991" y1="221" x2="698.2313707976991" y2="227" stroke="#293846" stroke-width="1"/>
+<line x1="748.3553303858087" y1="221" x2="748.3553303858087" y2="227" stroke="#293846" stroke-width="1"/>
+<rect x="678.2352941176471" y="234" width="46.544906321917665" height="13" fill="#276ba0"/>
+<line x1="698.1580726541729" y1="240" x2="751.4023282249565" y2="240" stroke="#293846" stroke-width="1"/>
+<line x1="698.1580726541729" y1="237" x2="698.1580726541729" y2="243" stroke="#293846" stroke-width="1"/>
+<line x1="751.4023282249565" y1="237" x2="751.4023282249565" y2="243" stroke="#293846" stroke-width="1"/>
+<text x="523" y="282" text-anchor="end" font-size="12">ACh only</text>
+<rect x="667.3091382644301" y="266" width="10.926155853216983" height="13" fill="#a5aeb9"/>
+<line x1="655.5418381059092" y1="272" x2="679.076438422951" y2="272" stroke="#293846" stroke-width="1"/>
+<line x1="655.5418381059092" y1="269" x2="655.5418381059092" y2="275" stroke="#293846" stroke-width="1"/>
+<line x1="679.076438422951" y1="269" x2="679.076438422951" y2="275" stroke="#293846" stroke-width="1"/>
+<rect x="670.5825226336864" y="282" width="7.6527714839606915" height="13" fill="#276ba0"/>
+<line x1="659.4243631143736" y1="288" x2="681.7406821529992" y2="288" stroke="#293846" stroke-width="1"/>
+<line x1="659.4243631143736" y1="285" x2="659.4243631143736" y2="291" stroke="#293846" stroke-width="1"/>
+<line x1="681.7406821529992" y1="285" x2="681.7406821529992" y2="291" stroke="#293846" stroke-width="1"/>
+<text x="523" y="330" text-anchor="end" font-size="12">GABA only</text>
+<rect x="613.2232623535459" y="314" width="65.01203176410115" height="13" fill="#a5aeb9"/>
+<line x1="546.7472622880747" y1="320" x2="679.699262419017" y2="320" stroke="#293846" stroke-width="1"/>
+<line x1="546.7472622880747" y1="317" x2="546.7472622880747" y2="323" stroke="#293846" stroke-width="1"/>
+<line x1="679.699262419017" y1="317" x2="679.699262419017" y2="323" stroke="#293846" stroke-width="1"/>
+<rect x="613.6279012165481" y="330" width="64.60739290109893" height="13" fill="#276ba0"/>
+<line x1="548.0648554678683" y1="336" x2="679.190946965228" y2="336" stroke="#293846" stroke-width="1"/>
+<line x1="548.0648554678683" y1="333" x2="548.0648554678683" y2="339" stroke="#293846" stroke-width="1"/>
+<line x1="679.190946965228" y1="333" x2="679.190946965228" y2="339" stroke="#293846" stroke-width="1"/>
+<rect x="542" y="407" width="15" height="12" fill="#a5aeb9"/>
+<text x="562" y="417" font-size="12">H/off</text>
+<rect x="630" y="407" width="15" height="12" fill="#276ba0"/>
+<text x="650" y="417" font-size="12">c4_ep8</text>
+<text x="542" y="439" font-size="12">Evoked 1-hop R², mean ± SD</text>
+<line x1="884" y1="365" x2="1216" y2="365" stroke="#e1e5ea" stroke-width="1"/>
+<text x="878" y="369" text-anchor="end" font-size="11">0%</text>
+<line x1="884" y1="296.8181818181818" x2="1216" y2="296.8181818181818" stroke="#e1e5ea" stroke-width="1"/>
+<text x="878" y="300.8181818181818" text-anchor="end" font-size="11">25%</text>
+<line x1="884" y1="228.63636363636365" x2="1216" y2="228.63636363636365" stroke="#89939d" stroke-width="1"/>
+<text x="878" y="232.63636363636365" text-anchor="end" font-size="11">50%</text>
+<line x1="884" y1="160.45454545454547" x2="1216" y2="160.45454545454547" stroke="#e1e5ea" stroke-width="1"/>
+<text x="878" y="164.45454545454547" text-anchor="end" font-size="11">75%</text>
+<line x1="884" y1="92.27272727272731" x2="1216" y2="92.27272727272731" stroke="#e1e5ea" stroke-width="1"/>
+<text x="878" y="96.27272727272731" text-anchor="end" font-size="11">100%</text>
+<rect x="908" y="120.9099769626086" width="44" height="244.0900230373914" fill="#527fa8"/>
+<line x1="930" y1="128.40315237717743" x2="930" y2="113.41680154803976" stroke="#293846" stroke-width="1"/>
+<line x1="925" y1="128.40315237717743" x2="935" y2="128.40315237717743" stroke="#293846" stroke-width="1"/>
+<line x1="925" y1="113.41680154803976" x2="935" y2="113.41680154803976" stroke="#293846" stroke-width="1"/>
+<text x="930" y="106.41680154803976" text-anchor="middle" font-size="12">89.5%</text>
+<text x="930" y="384" text-anchor="middle" font-size="12">ACh</text>
+<rect x="986" y="245.65203761755487" width="44" height="119.34796238244513" fill="#527fa8"/>
+<line x1="1008" y1="254.5819963208328" x2="1008" y2="236.72207891427692" stroke="#293846" stroke-width="1"/>
+<line x1="1003" y1="254.5819963208328" x2="1013" y2="254.5819963208328" stroke="#293846" stroke-width="1"/>
+<line x1="1003" y1="236.72207891427692" x2="1013" y2="236.72207891427692" stroke="#293846" stroke-width="1"/>
+<text x="1008" y="229.72207891427692" text-anchor="middle" font-size="12">43.8%</text>
+<text x="1008" y="384" text-anchor="middle" font-size="12">Glu</text>
+<rect x="1064" y="178.63109659749293" width="44" height="186.36890340250707" fill="#527fa8"/>
+<line x1="1086" y1="189.49566590146293" x2="1086" y2="167.76652729352293" stroke="#293846" stroke-width="1"/>
+<line x1="1081" y1="189.49566590146293" x2="1091" y2="189.49566590146293" stroke="#293846" stroke-width="1"/>
+<line x1="1081" y1="167.76652729352293" x2="1091" y2="167.76652729352293" stroke="#293846" stroke-width="1"/>
+<text x="1086" y="160.76652729352293" text-anchor="middle" font-size="12">68.3%</text>
+<text x="1086" y="384" text-anchor="middle" font-size="12">Other</text>
+<rect x="1142" y="280.6582547886896" width="44" height="84.34174521131041" fill="#527fa8"/>
+<line x1="1164" y1="287.32427665889884" x2="1164" y2="273.99223291848034" stroke="#293846" stroke-width="1"/>
+<line x1="1159" y1="287.32427665889884" x2="1169" y2="287.32427665889884" stroke="#293846" stroke-width="1"/>
+<line x1="1159" y1="273.99223291848034" x2="1169" y2="273.99223291848034" stroke="#293846" stroke-width="1"/>
+<text x="1164" y="266.99223291848034" text-anchor="middle" font-size="12">30.9%</text>
+<text x="1164" y="384" text-anchor="middle" font-size="12">GABA</text>
+<text x="886" y="410" font-size="11">Positive proxy: E_rev &gt; presynaptic release midpoint</text>
+<text x="886" y="430" font-size="12">Rank agreement, not ground-truth recovery:</text>
+<text x="886" y="449" font-size="11">E_rev 0.870; log(g_max) 0.726 (cross-fold)</text>
+<text x="886" y="467" font-size="11">log(g_syn) 0.811 (all pairs)</text>
+<text x="24" y="494" font-size="12" fill="#556575">Source: report/data/phase9c_5fold/p9c_5fold_mechanisms.json (historical metrics; see report §8.1 for corrected functional readouts).</text>
+</g></svg>
