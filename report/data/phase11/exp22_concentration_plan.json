@@ -1,0 +1,117 @@
+{
+  "experiment": "exp22_concentration_transfer",
+  "runner_sha256": "e7c9503f76adefdccdb0a96328e51cbb67058daf84377dc42a35e07b56ae443b",
+  "source_sha256": {
+    "c302.py": "f4f4b13d5be596bd733ca306a5883c7d90932d1532252d6486bb7cf40df3c37c",
+    "vae.py": "923caf72f2cffd527bb425f240df1e1f30852c8b2e86d0ea8bd0c7c949ce443b",
+    "utils.py": "fc92674922ac7d85685333cab9444df2cb86f2fc2046da4e23a3b8dfbf3ef43c",
+    "pyro_svi_c302.py": "4caa7f6babb25fb4af7d94149cb97d98d55887dfdb3b46f99bd436f5e861bcfd",
+    "tools/audit_5fold_mechanisms.py": "987baf4d2891191d632df7be0f3c75d0f9581ad3c01e9572465fe7091d243113"
+  },
+  "anatomy_sha256": {
+    "data/CElegansNeuronTables.xls": "e6e2d51cd6a056c6058ec163bf6020d1a43a0a8d48719f09dddd8687c3956d74",
+    "data/herm_full_edgelist.csv": "01b156b5206241b9cb318f2243149e5174b9eb9c78cf7157bca7f03a00ae3891",
+    "data/edgelist_NP.csv": "bec5f0c9526db1523ed73fb6a8b386de95d48a2fd5eae75a9a4889758102389b",
+    "data/edgelist_MA.csv": "5a206a6743479f4ae11eb82456378051c5d9aeb56ea5c1f82b121671c7fa2aa3",
+    "pumpprobe/pumpprobe/aconnectome_ids.txt": "bfcde4c0ccaadce2f69f44c858caddd7c6f5b27aaac878975042b19fa3f7442d"
+  },
+  "cache_sha256": "7fee4d20d9782c230e68699663b74a7c67f5d455ab093b8eaa17ba3829317084",
+  "folds": [
+    {
+      "fold": 0,
+      "split_sha256": "8768d5f96f1972f06c6feb2d8d251275b9af8077771204a74bfd76dd56e23b53",
+      "test_recordings": 7,
+      "test_trials": 196,
+      "seed": 42,
+      "checkpoints": {
+        "seed42_intact": {
+          "path": "/root/autodl-tmp/p9c_f0/c4_s2_polish_lin16/vae_epoch_8.pt",
+          "sha256": "58a49d794dad2d8d689de251015a7f5e4903e66eac8958035899cd23d9d8c14f"
+        },
+        "seed42_shuffle7": {
+          "path": "/root/autodl-tmp/p9c_f0/c4_disj7_polish_lin16/vae_epoch_8.pt",
+          "sha256": "5dbd4288e8f35077253d49dde7ad88090375ddfd35e1e44246484255d2608c91"
+        }
+      }
+    },
+    {
+      "fold": 1,
+      "split_sha256": "44ce2af3e9b5e9c0e4f8e19b7be53211a74ce9e7093e7b40f87987ba6e68e296",
+      "test_recordings": 7,
+      "test_trials": 193,
+      "seed": 43,
+      "checkpoints": {
+        "seed42_intact": {
+          "path": "/root/autodl-tmp/p9c_confirm_f1/seed42_intact/c4/vae_epoch_8.pt",
+          "sha256": "b56ebb3e6e8cb5af7a13212f419aa0af263c4c6c5b7d6b8e55682be01f0365a9"
+        },
+        "seed42_shuffle7": {
+          "path": "/root/autodl-tmp/p9c_confirm_f1/seed42_shuffle7/c4/vae_epoch_8.pt",
+          "sha256": "463769327d4db7e2e7194f845f9dbdec5573a525f0182946083baf6deda62147"
+        }
+      }
+    },
+    {
+      "fold": 2,
+      "split_sha256": "eeb0e017be6c925e8ae1cc190cda70dee856af566ec63ebcfb2eae30a2cff0e7",
+      "test_recordings": 7,
+      "test_trials": 193,
+      "seed": 44,
+      "checkpoints": {
+        "seed42_intact": {
+          "path": "/root/autodl-tmp/p9c_confirm_f2/seed42_intact/c4/vae_epoch_8.pt",
+          "sha256": "acc8e55c5f68e7d461704e90e7ed39634a77f17e12fffa2cd0345e66d8b09119"
+        },
+        "seed42_shuffle7": {
+          "path": "/root/autodl-tmp/p9c_confirm_f2/seed42_shuffle7/c4/vae_epoch_8.pt",
+          "sha256": "cb1c69680ec5b987ae819ca19108a58a75ae26435d45aa1dad0087501d748648"
+        }
+      }
+    }
+  ],
+  "epochs": 50,
+  "lr": 0.02,
+  "batch_size": 32,
+  "dt_s": 0.5,
+  "pre_vols": 10,
+  "post_vols": 60,
+  "input": {
+    "physical_plateaus_mm": {
+      "down": [
+        50.0,
+        25.0
+      ],
+      "up": [
+        25.0,
+        50.0
+      ]
+    },
+    "transduction_units_mm": 25.0,
+    "waveforms": {
+      "envelope": 1,
+      "concentration": 2
+    },
+    "trials_by_direction": {
+      "down": 295,
+      "up": 287
+    }
+  },
+  "sensory_check": {
+    "neurons": [
+      "ASEL",
+      "ASER",
+      "ASHL",
+      "ASHR",
+      "AWCL",
+      "AWCR"
+    ],
+    "window_s": [
+      0,
+      10.0
+    ],
+    "rule": "Intact concentration contrast RMSE smaller than intact envelope in >=2 folds and mean sign agreement >0.5"
+  },
+  "downstream_check": "Intact concentration 1-hop R\u00b2 >0 and greater than both controls on fold macro; greater than both in >=2 folds",
+  "torch": "2.11.0.post1",
+  "accelerator": "MTT S4000"
+}
