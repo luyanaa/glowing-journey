@@ -90,6 +90,15 @@ def _load_hoff_or_c4_model(
     nt_class_priors = bool(
         model_config.get("nt_class_priors", False) or any("wicks_g_max_class_z" in k for k in ms)
     )
+    receptor_bipolar = bool(
+        model_config.get("receptor_bipolar_priors", False) or any("wicks_E_rev_post_by_nt_z" in k for k in ms)
+    )
+    syn_second_order = bool(
+        model_config.get("syn_second_order", False) or any("tau_syn_rise_class" in k for k in ms)
+    )
+    prestim_tone_bias = bool(
+        model_config.get("prestim_tone_bias", False) or any("prestim_tone_alpha" in k for k in ms)
+    )
     split_extra = any("extrasyn_np_gain" in k or "extrasyn_ma_gain" in k for k in ms)
     use_extra = split_extra or any("extrasyn_gain" in k for k in ms)
 
@@ -107,6 +116,8 @@ def _load_hoff_or_c4_model(
         shuffle_seed=shuffle_seed,
         shuffle_disjoint=(shuffle_seed is not None),
         nt_class_priors=nt_class_priors,
+        receptor_bipolar_priors=receptor_bipolar,
+        syn_second_order=syn_second_order,
     )
     if observer_config:
         step.Neuron.conductance.clamp_unit_leak = observer_config["clamp_unit_leak"]
@@ -116,8 +127,9 @@ def _load_hoff_or_c4_model(
         (ms[k] for k in ("guide.worm_b_loc_unconstrained", "guide.worm_b_loc", "decoder.worm_b_unconstrained", "decoder.worm_b") if k in ms),
         None,
     )
-    worm_dim = int(u_chem_t.shape[1]) if u_chem_t is not None else 8
+    worm_dim = int(u_chem_t.shape[1]) if u_chem_t is not None else 0
     num_worms = int(worm_b_t.shape[0]) if worm_b_t is not None else 0
+    use_ssm = any("decoder.latent_ssm." in k for k in ms)
 
     rec = c302.RecurrentNematode(
         step,
@@ -132,7 +144,7 @@ def _load_hoff_or_c4_model(
         stim_actuator=True,
         stim_tau_rise=0.08,
         stim_tau_decay=0.4,
-        use_latent_ssm=True,
+        use_latent_ssm=use_ssm,
         latent_ssm_dim=16,
         ssm_encoder="gru",
         ssm_split_latent=True,
@@ -144,6 +156,7 @@ def _load_hoff_or_c4_model(
         worm_latent_dim=worm_dim,
         num_worms=num_worms,
         ssm_prestim_physics=observer_config.get("ssm_prestim_physics", False),
+        prestim_tone_bias=prestim_tone_bias,
     )
     model = vae.VAElegans(
         rec,
@@ -409,39 +422,109 @@ def _score_edge_classes(
     return out
 
 
+def _extract_posterior_median_sample(model: vae.VAElegans) -> Dict[str, torch.Tensor]:
+    """Deterministically extract variational posterior median parameters for every sample site in guide."""
+    dev = model.decoder._dev_ref.device
+    dummy_stim = torch.zeros((1, 2, model.neuron_dim), device=dev, dtype=torch.float32)
+    dummy_noise = torch.full((1, model.neuron_dim), 0.15, device=dev, dtype=torch.float32)
+    guide_kw: Dict[str, Any] = dict(ExternalInput=dummy_stim, mask=None, y=None, noise_scale=dummy_noise)
+    if bool(getattr(model.decoder, "use_prestim_encoder", False)) or (getattr(model.decoder, "latent_ssm", None) is not None):
+        pre_n = max(1, int(getattr(model.decoder, "pre_vols", 1)))
+        guide_kw["pre_stim_obs"] = torch.zeros((1, pre_n, model.neuron_dim), device=dev, dtype=torch.float32)
+        guide_kw["pre_stim_mask"] = torch.ones((1, pre_n, model.neuron_dim), device=dev, dtype=torch.bool)
+        guide_kw["drift_gate"] = None
+    with torch.no_grad():
+        tr = pyro.poutine.trace(model.guide).get_trace(**guide_kw)
+    med: Dict[str, torch.Tensor] = {}
+    for name, node in tr.nodes.items():
+        if node.get("type") != "sample" or node.get("is_observed", False):
+            continue
+        fn = node["fn"]
+        if type(fn).__name__ == "_Subsample":
+            continue
+        base = fn
+        while isinstance(base, torch.distributions.Independent):
+            base = base.base_dist
+        if isinstance(base, torch.distributions.LogNormal):
+            med[name] = torch.exp(base.loc).detach().clone()
+        elif isinstance(base, torch.distributions.Normal):
+            med[name] = base.loc.detach().clone()
+        elif hasattr(fn, "mean"):
+            med[name] = fn.mean.detach().clone()
+        else:
+            med[name] = node["value"].detach().clone()
+    return med
+
+
+def _compute_settled_v_eq(model: vae.VAElegans, ps_med: Optional[Dict[str, torch.Tensor]] = None) -> np.ndarray:
+    """Compute coupled resting membrane potential V_eq (N,) using posterior median physiology."""
+    if ps_med is None:
+        ps_med = _extract_posterior_median_sample(model)
+    step = model.decoder.model
+    dt_sim = float(model.decoder.dt_obs) / max(1, int(model.decoder.substeps))
+    n_settle = max(16, int(model.decoder.substeps) * 8)
+    with torch.no_grad(), model.decoder._pyro_context, pyro.poutine.condition(data=ps_med):
+        e_rest = step.Neuron.conductance.E.unsqueeze(0)
+        nc = step.Neuron.conductance.build_step_cache(dt=dt_sim)
+        sc = step.synapse.build_step_cache(model.neuron_dim, e_rest.device, e_rest.dtype, dt=dt_sim)
+        stim_gain_cached = step.stim_gain_vec if getattr(step, "per_neuron_stim_gain", False) else step.stim_gain
+        sensory_states: Dict[str, object] = {}
+        v_eq = e_rest
+        syn_states = step.synapse.init_syn_states(v_eq.expand(1, model.neuron_dim), syn_cache=sc)
+        for _ in range(n_settle):
+            v_eq = step(
+                v_eq, ExternalInput=None, dt=dt_sim, sensory_states=sensory_states,
+                syn_cache=sc, neuron_cache=nc, stim_gain_cached=stim_gain_cached,
+                syn_states=syn_states,
+            )
+    return v_eq.squeeze(0).detach().cpu().numpy().astype(np.float64)
+
+
 def _extract_model_params(model: vae.VAElegans, edge_info: Dict[str, Any]) -> Dict[str, Any]:
     g = model.guide
     with torch.no_grad():
         n_loc, _, w_loc, _, g_loc, _ = g._direct_global_params()
-        v_rest = n_loc[3].detach().cpu().numpy()
+        v_rest_pre = n_loc[3].detach().cpu().numpy()
+        e_leak = n_loc[0].detach().cpu().numpy()
         log_gmax = w_loc[0].detach().cpu().numpy()
         e_rev = np.clip(w_loc[1].detach().cpu().numpy(), -0.095, 0.030)
         log_gsyn = g_loc.detach().cpu().numpy()
         w_src = edge_info["wicks_src"]
-        vr_edge = v_rest[w_src] if v_rest.ndim >= 1 and v_rest.shape[0] > 1 else np.full_like(e_rev, float(v_rest.mean()))
+        w_dst = edge_info["wicks_dst"]
+        vr_pre_edge = v_rest_pre[w_src] if v_rest_pre.ndim >= 1 and v_rest_pre.shape[0] > 1 else np.full_like(e_rev, float(v_rest_pre.mean()))
         obs_vecs = {}
         for name, param in model.named_parameters():
             if any(k in name for k in ("latent_ssm", "gcamp_gain", "gcamp_offset", "stim_gain_vec")):
                 obs_vecs[name] = param.detach().cpu().numpy().ravel()
+
+    ps_med = _extract_posterior_median_sample(model)
+    v_eq = _compute_settled_v_eq(model, ps_med=ps_med)
+    v_eq_dst = v_eq[w_dst]
 
     w_cls = edge_info["wicks_nt_class"]
     by_class: Dict[str, Dict[str, float]] = {}
     for cid, cname in NT_CLASS_NAMES.items():
         sel = w_cls == cid
         if np.any(sel):
-            dv = e_rev[sel] - vr_edge[sel]
+            dv_biophys = e_rev[sel] - v_eq_dst[sel]
+            dv_legacy_pre = e_rev[sel] - vr_pre_edge[sel]
             by_class[cname] = {
                 "n_edges": int(sel.sum()),
-                "frac_excitatory": float(np.mean(dv > 0.0)),
+                "frac_excitatory": float(np.mean(dv_biophys > 0.0)),
+                "frac_excitatory_legacy_v_rest_pre_src": float(np.mean(dv_legacy_pre > 0.0)),
                 "median_e_rev": float(np.median(e_rev[sel])),
-                "median_e_rev_minus_v_rest": float(np.median(dv)),
+                "median_e_rev_minus_v_eq_dst": float(np.median(dv_biophys)),
+                "median_e_rev_minus_v_rest": float(np.median(dv_legacy_pre)),
                 "median_g_max": float(np.median(np.exp(log_gmax[sel]))),
             }
     return {
         "log_gmax": log_gmax,
         "e_rev": e_rev,
         "log_gsyn": log_gsyn,
-        "v_rest_mean": float(np.mean(v_rest)),
+        "v_rest_mean": float(np.mean(v_rest_pre)),
+        "v_eq": v_eq,
+        "v_eq_mean": float(np.mean(v_eq)),
+        "e_leak_mean": float(np.mean(e_leak)),
         "by_nt_class": by_class,
         "obs_vecs": obs_vecs,
     }
@@ -620,7 +703,9 @@ def run_mechanisms_mode(
             "n_edges": all_polarity_c4[nc][0]["n_edges"] if all_polarity_c4[nc] else 0,
             "hoff_frac_excitatory": _mean_std([x["frac_excitatory"] for x in all_polarity_hoff[nc]]),
             "c4_frac_excitatory": _mean_std([x["frac_excitatory"] for x in all_polarity_c4[nc]]),
+            "c4_frac_excitatory_legacy_v_rest_pre_src": _mean_std([x["frac_excitatory_legacy_v_rest_pre_src"] for x in all_polarity_c4[nc]]),
             "c4_median_e_rev": _mean_std([x["median_e_rev"] for x in all_polarity_c4[nc]]),
+            "c4_median_e_rev_minus_v_eq_dst": _mean_std([x["median_e_rev_minus_v_eq_dst"] for x in all_polarity_c4[nc]]),
             "c4_median_e_rev_minus_v_rest": _mean_std([x["median_e_rev_minus_v_rest"] for x in all_polarity_c4[nc]]),
             "c4_median_g_max": _mean_std([x["median_g_max"] for x in all_polarity_c4[nc]]),
         }

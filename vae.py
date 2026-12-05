@@ -231,8 +231,11 @@ class VAEGuide(PyroModule):
         graded_inhibition_priors: bool = False,
         wide_kinetics_priors: bool = False,
         nt_class_priors: bool = False,
+        receptor_bipolar_priors: bool = False,
+        syn_second_order: bool = False,
         wicks_nt_class=None,
         wicks_src=None,
+        wicks_dst=None,
     ):
         super().__init__()
         self.wide_amp_priors = bool(wide_amp_priors)
@@ -240,6 +243,8 @@ class VAEGuide(PyroModule):
         self.graded_inhibition_priors = bool(graded_inhibition_priors)
         self.wide_kinetics_priors = bool(wide_kinetics_priors)
         self.nt_class_priors = bool(nt_class_priors)
+        self.receptor_bipolar_priors = bool(receptor_bipolar_priors)
+        self.syn_second_order = bool(syn_second_order)
         self.direct_global_guide = bool(direct_global_guide)
         self.dimensionless = bool(dimensionless)
         self.leak_gauge = str(leak_gauge)
@@ -258,12 +263,20 @@ class VAEGuide(PyroModule):
                 if wicks_src is None
                 else torch.as_tensor(wicks_src, dtype=torch.long).detach().clone().reshape(self.wicks_dim)
             )
+            dst_t = (
+                torch.zeros((self.wicks_dim,), dtype=torch.long)
+                if wicks_dst is None
+                else torch.as_tensor(wicks_dst, dtype=torch.long).detach().clone().reshape(self.wicks_dim)
+            )
         else:
             nt_c_t = torch.empty(0, dtype=torch.long)
             src_t = torch.empty(0, dtype=torch.long)
-        # Keep non-persistent unless nt_class_priors=True so legacy checkpoints load strictly.
-        self.register_buffer("wicks_nt_class", nt_c_t, persistent=self.nt_class_priors)
+            dst_t = torch.empty(0, dtype=torch.long)
+        # Keep non-persistent unless an NT-aware mode is active so legacy checkpoints load strictly.
+        persist_nt = bool(self.nt_class_priors or self.receptor_bipolar_priors or self.syn_second_order)
+        self.register_buffer("wicks_nt_class", nt_c_t, persistent=persist_nt)
         self.register_buffer("wicks_src", src_t, persistent=self.nt_class_priors)
+        self.register_buffer("wicks_dst", dst_t, persistent=self.receptor_bipolar_priors)
         self.per_neuron_kinetics = bool(per_neuron_kinetics)
         self.per_edge_release = bool(per_edge_release)
         self.per_neuron_stim_gain = bool(per_neuron_stim_gain)
@@ -345,6 +358,8 @@ class VAEGuide(PyroModule):
                     self.wicks_g_max_class_z = PyroParam(torch.zeros(4))
                     self.wicks_E_rev_class_z = PyroParam(torch.zeros(4))
                     self.wicks_g_max_pre_z = PyroParam(torch.zeros(self.neuron_dim))
+                if self.receptor_bipolar_priors:
+                    self.wicks_E_rev_post_by_nt_z = PyroParam(torch.zeros(self.neuron_dim, 4))
             if self.gap_dim > 0:
                 self.gap_g_syn_global_z = PyroParam(torch.tensor(0.0))
                 self.gap_g_syn_z = PyroParam(torch.zeros(self.gap_dim))
@@ -425,7 +440,16 @@ class VAEGuide(PyroModule):
                 constraint=constraints.interval(1e-3, 1.5),
             )
 
-        if self.use_syn_filter and self.wicks_dim > 0 and self.tau_syn_dim > 0:
+        if self.use_syn_filter and self.wicks_dim > 0 and self.syn_second_order:
+            self.tau_syn_rise_class_loc = PyroParam(torch.full((4,), math.log(0.35)))
+            self.tau_syn_rise_class_scale = PyroParam(
+                torch.full((4,), 0.35), constraint=constraints.interval(1e-3, 1.5)
+            )
+            self.tau_syn_decay_class_loc = PyroParam(torch.full((4,), math.log(1.2)))
+            self.tau_syn_decay_class_scale = PyroParam(
+                torch.full((4,), 0.35), constraint=constraints.interval(1e-3, 1.5)
+            )
+        elif self.use_syn_filter and self.wicks_dim > 0 and self.tau_syn_dim > 0:
             self.tau_syn_loc = PyroParam(torch.full((self.tau_syn_dim,), math.log(0.6)))
             self.tau_syn_scale = PyroParam(
                 torch.full((self.tau_syn_dim,), 0.35), constraint=constraints.interval(1e-3, 1.2)
@@ -555,6 +579,12 @@ class VAEGuide(PyroModule):
                     + 0.025 * self.wicks_E_rev_class_z[self.wicks_nt_class]
                     + 0.05 * self.wicks_E_rev_z
                 )
+            elif self.receptor_bipolar_priors:
+                e_rev_loc = (
+                    self.e_rev_prior
+                    + 0.035 * self.wicks_E_rev_post_by_nt_z[self.wicks_dst, self.wicks_nt_class]
+                    + 0.04 * self.wicks_E_rev_z
+                )
             else:
                 e_rev_loc = self.e_rev_prior + 0.04 * self.wicks_E_rev_z
             wicks_loc = torch.stack(
@@ -675,7 +705,16 @@ class VAEGuide(PyroModule):
                     "decoder.model.synapse.wicks.v_slope_edge_logdelta",
                     dist.Normal(self.v_slope_edge_loc, self.v_slope_edge_scale).to_event(1),
                 )
-            if self.use_syn_filter and self.tau_syn_dim > 0:
+            if self.use_syn_filter and self.syn_second_order:
+                pyro.sample(
+                    "decoder.model.synapse.wicks.tau_syn_rise_class",
+                    dist.LogNormal(self.tau_syn_rise_class_loc, self.tau_syn_rise_class_scale).to_event(1),
+                )
+                pyro.sample(
+                    "decoder.model.synapse.wicks.tau_syn_decay_class",
+                    dist.LogNormal(self.tau_syn_decay_class_loc, self.tau_syn_decay_class_scale).to_event(1),
+                )
+            elif self.use_syn_filter and self.tau_syn_dim > 0:
                 pyro.sample(
                     "decoder.model.synapse.wicks.tau_syn",
                     dist.LogNormal(self.tau_syn_loc, self.tau_syn_scale).to_event(1),
@@ -908,8 +947,11 @@ class VAElegans(PyroModule):
         ma_dim = len(getattr(syn_mod, "MA_SRC", []))
         wicks_mod = getattr(syn_mod, "wicks", None)
         nt_class_priors = bool(getattr(getattr(model, "model", None), "nt_class_priors", False))
+        receptor_bipolar_priors = bool(getattr(getattr(model, "model", None), "receptor_bipolar_priors", False))
+        syn_second_order = bool(getattr(getattr(model, "model", None), "syn_second_order", False))
         wicks_nt_class = getattr(wicks_mod, "nt_class", None)
         wicks_src = getattr(wicks_mod, "synapseInput", None)
+        wicks_dst = getattr(wicks_mod, "synapseOutput", None)
         use_syn_filter = bool(getattr(wicks_mod, "use_syn_filter", False))
         tau_syn_dim = int(neuron_dim) if (wicks_mod is not None and getattr(wicks_mod, "share_presynaptic", False)) else int(wicks_dim)
         cond_mod = getattr(getattr(getattr(model, "model", None), "Neuron", None), "conductance", None)
@@ -968,8 +1010,11 @@ class VAElegans(PyroModule):
             graded_inhibition_priors=graded_inhibition_priors,
             wide_kinetics_priors=wide_kinetics_priors,
             nt_class_priors=nt_class_priors,
+            receptor_bipolar_priors=receptor_bipolar_priors,
+            syn_second_order=syn_second_order,
             wicks_nt_class=wicks_nt_class,
             wicks_src=wicks_src,
+            wicks_dst=wicks_dst,
         )
         # Non-module reference prevents duplicate Pyro/PyTorch state_dict registration of latent_ssm
         object.__setattr__(self.guide, "_latent_ssm_ref", ssm_mod)
@@ -985,6 +1030,8 @@ class VAElegans(PyroModule):
         self.graded_inhibition_priors = graded_inhibition_priors
         self.wide_kinetics_priors = wide_kinetics_priors
         self.nt_class_priors = nt_class_priors
+        self.receptor_bipolar_priors = receptor_bipolar_priors
+        self.syn_second_order = syn_second_order
 
     @property
     def encoder(self) -> Encoder:

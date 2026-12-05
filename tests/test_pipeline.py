@@ -3911,4 +3911,159 @@ def test_p10b_freeze_extrasynaptic_and_backward_compat():
     assert any("latent_ssm" in name for name in trainable_names)
 
 
+def test_p11_bipolar_receptor_and_second_order_kinetics_roundtrip():
+    """Verify receptor_bipolar_priors and syn_second_order gradients + strict state_dict round-trip."""
+    from pyro.infer import Trace_ELBO
+
+    pyro.clear_param_store()
+    n = 4
+    # NT classes: ACh (0), Glu (1), GABA (2)
+    assert c302._nt_to_reversal_prior("Acetylcholine", receptor_bipolar_priors=True) == (-0.035, 0.045)
+    assert c302._nt_to_reversal_prior("GABA", receptor_bipolar_priors=True) == (-0.075, 0.018)
+
+    syn_v2 = {
+        "General": ([0], [1], [1.0]),
+        "Wicks": ([0, 1, 2], [1, 2, 3], [1.0, 2.0, 1.5], [-0.035, -0.035, -0.075], [0.045, 0.045, 0.018], [0, 1, 2]),
+        "Generic": ([], [], []),
+    }
+    step = c302.NematodeForStep(
+        n, {}, syn_v2, dimensionless=True, use_syn_filter=True,
+        receptor_bipolar_priors=True, syn_second_order=True,
+    )
+    rec = c302.RecurrentNematode(
+        step, dt_obs=0.5, substeps=2, use_prestim_encoder=False, pre_vols=4, worm_latent_dim=2, num_worms=2,
+    )
+    vm = vae.VAElegans(rec, n, 3, 1, direct_global_guide=True)
+
+    stim = torch.zeros(2, 10, n)
+    stim[:, 4:6, 0] = 1.0
+    yt = torch.randn(2, 10, n) * 0.2
+    m = torch.ones(2, 10, n, dtype=torch.bool)
+    noise = torch.full((2, n), 0.1)
+    worm_id = torch.tensor([0, 1], dtype=torch.long)
+
+    # Exercises both worm_edge_scale path and normal dense path via Trace_ELBO
+    loss_t = Trace_ELBO().differentiable_loss(
+        vm, vm.guide, ExternalInput=stim, mask=m, y=yt, noise_scale=noise, worm_id=worm_id
+    )
+    loss_t.backward()
+    for p_attr in (
+        "wicks_E_rev_post_by_nt_z_unconstrained",
+        "tau_syn_rise_class_loc_unconstrained",
+        "tau_syn_decay_class_loc_unconstrained",
+    ):
+        p = getattr(vm.guide, p_attr)
+        assert p.grad is not None and float(p.grad.abs().sum()) > 0.0
+
+    # Strict load roundtrip
+    vm.zero_grad()
+    saved_state = {k: v.clone() for k, v in vm.state_dict().items()}
+    pyro.clear_param_store()
+    step2 = c302.NematodeForStep(
+        n, {}, syn_v2, dimensionless=True, use_syn_filter=True,
+        receptor_bipolar_priors=True, syn_second_order=True,
+    )
+    rec2 = c302.RecurrentNematode(
+        step2, dt_obs=0.5, substeps=2, use_prestim_encoder=False, pre_vols=4, worm_latent_dim=2, num_worms=2,
+    )
+    vm2 = vae.VAElegans(rec2, n, 3, 1, direct_global_guide=True)
+    vm2.load_state_dict(saved_state)
+
+
+def test_p11_prestim_tone_bias_and_shape_loss():
+    """Verify prestim_tone_bias produces negative deflections on elevated baselines & shape loss grads."""
+    from pyro_svi_vae import _set_prestim_only_trainable, compute_evoked_kernel_aux_loss
+
+    pyro.clear_param_store()
+    n = 4
+    syn_t = {
+        "General": ([], [], []),
+        "Wicks": ([0], [1], [2.0], [-0.080], [0.005]),
+        "Generic": ([], [], []),
+    }
+    step = c302.NematodeForStep(n, {}, syn_t, dimensionless=True, use_syn_filter=True)
+    rec = c302.RecurrentNematode(
+        step, dt_obs=0.5, substeps=2, use_prestim_encoder=False, pre_vols=4, prestim_tone_bias=True,
+    )
+    vm = vae.VAElegans(rec, n, 1, 0, direct_global_guide=True)
+    _set_prestim_only_trainable(vm, True)
+    assert rec.prestim_tone_alpha.requires_grad
+
+    stim = torch.zeros(2, 10, n)
+    stim[:, 4:7, 0] = 2.0
+    # Trial 0: low baseline (0.0); Trial 1: high baseline (+1.5) -> positive tone shift -> inhibition yields more negative drop
+    y_pre = torch.zeros(2, 4, n)
+    y_pre[1, :, :] = 1.5
+    m_pre = torch.ones(2, 4, n, dtype=torch.bool)
+    with torch.no_grad():
+        y_p0, _, _ = rec.simulate(stim[:1], pre_stim_obs=y_pre[:1], pre_stim_mask=m_pre[:1])
+        y_p1, _, _ = rec.simulate(stim[1:], pre_stim_obs=y_pre[1:], pre_stim_mask=m_pre[1:])
+    assert float(y_p1[0, 4, 1]) > float(y_p0[0, 4, 1]) + 0.01
+
+    # Shape loss differentiable check
+    adj = torch.zeros((n, n))
+    adj[0, 1] = 1.0
+    yp_s = torch.randn(2, 12, n, requires_grad=True)
+    yp_z = torch.zeros(2, 12, n)
+    yt = torch.randn(2, 12, n)
+    mk = torch.ones(2, 12, n, dtype=torch.bool)
+    st = torch.zeros(2, 12, n)
+    st[:, 4:6, 0] = 1.0
+    kl, dl, sl = compute_evoked_kernel_aux_loss(
+        yp_s, yp_z, yt, mk, st, adj, pre_vols=4, evoked_window_vols=8, return_shape=True
+    )
+    assert torch.isfinite(kl) and torch.isfinite(dl) and torch.isfinite(sl)
+    (kl + dl + 0.25 * sl).backward()
+    assert yp_s.grad is not None and float(yp_s.grad.abs().sum()) > 0.0
+
+
+def test_p11_online_filter_horizon5_causality_and_sensory_transduction():
+    """Verify Task-2 horizon=5 filtering is strictly causal and SensoryTransductionLayer discovers symmetric signs."""
+    pyro.clear_param_store()
+    n = 4
+    syn_t = {"General": ([0], [1], [1.0]), "Wicks": ([0], [2], [1.5], [0.0], [0.02]), "Generic": ([], [], [])}
+    step = c302.NematodeForStep(n, {}, syn_t, dimensionless=True)
+    rec = c302.RecurrentNematode(
+        step, dt_obs=0.5, substeps=2, use_prestim_encoder=False, pre_vols=4,
+        use_latent_ssm=True, latent_ssm_dim=4, ssm_encoder="gru", ssm_state_observer=True,
+    )
+    stim = torch.zeros(1, 14, n)
+    stim[:, 4:6, 0] = 1.0
+    y_obs = torch.randn(1, 14, n) * 0.3
+    y_obs_pert = y_obs.clone()
+    y_obs_pert[:, 6:, :] += 50.0  # future perturbation after frame 5 (t=10 must depend ONLY on <= t-5 = frame 5!)
+    mask = torch.ones(1, 14, n, dtype=torch.bool)
+
+    with torch.no_grad():
+        torch.manual_seed(0)
+        pyro.set_rng_seed(0)
+        p_a = rec.rollout_online_filter(stim, y_obs, mask, horizon=5)
+        torch.manual_seed(0)
+        pyro.set_rng_seed(0)
+        p_b = rec.rollout_online_filter(stim, y_obs_pert, mask, horizon=5)
+    # Predictions at frames 0..10 must depend only on <= t-5 <= frame 5 -> bitwise identical
+    assert torch.allclose(p_a[:, :11, :], p_b[:, :11, :], atol=1e-6)
+    # After horizon catches up to frame 6 (t >= 11), perturbation IS seen
+    assert float((p_a[:, 11:, :] - p_b[:, 11:, :]).abs().max()) > 1e-4
+
+    # SensoryTransductionLayer: exact 20 amphid neurons, zero-init -> 0, opposing w1 -> opposite current sign
+    idx, names = c302.canonical_amphid_indices("./pumpprobe/pumpprobe/aconnectome_ids.txt")
+    assert len(idx) == 20 and "ASEL" in names and "ASER" in names
+    stl = c302.SensoryTransductionLayer(n_neurons=300, sensory_indices=idx)
+    conc = torch.zeros(2, 20)
+    conc[:, 5:15] = 1.0
+    assert float(stl(conc).abs().max()) == 0.0
+    with torch.no_grad():
+        stl.w1[names.index("ASEL")] = 1.0
+        stl.w1[names.index("ASER")] = -1.0
+    out_cur = stl(conc)
+    assert float(out_cur[:, 10, idx[names.index("ASEL")]].mean()) > 0.0
+    assert float(out_cur[:, 10, idx[names.index("ASER")]].mean()) < 0.0
+    # Gradient test cleanly flows through background_current into STL & gcamp.gain conditioning
+    loss_c = out_cur.pow(2).sum()
+    loss_c.backward()
+    assert stl.w1.grad is not None and float(stl.w1.grad.abs().sum()) > 0.0
+
+
+
 

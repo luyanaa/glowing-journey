@@ -123,18 +123,14 @@ def compute_evoked_kernel_aux_loss(
     pre_vols: int = 10,
     evoked_window_vols: int = 16,
     baseline_mode: str = "linear",
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Compute differentiable pair-level 1-hop evoked kernel & temporal-derivative losses.
-
-    Returns ``(kernel_loss, dynamics_loss)`` comparing paired counterfactual curves
-    ``y_pred_stim - y_pred_zero`` against pre-stim detrended ``y_true - baseline``
-    averaged within minibatch stimulus-signature groups on observed 1-hop targets.
-    """
+    return_shape: bool = False,
+):
+    """Compute differentiable pair-level 1-hop evoked kernel, derivative, and scale-invariant shape losses."""
     t0 = int(pre_vols)
     t1 = min(y_true.shape[1], t0 + int(evoked_window_vols))
     zero = y_pred_stim.new_zeros(())
     if t1 <= t0 + 1:
-        return zero, zero
+        return (zero, zero, zero) if return_shape else (zero, zero)
 
     baseline = _prestim_baseline_torch(y_true, obs_mask, pre_vols, mode=baseline_mode)
     yt_ev = (y_true - baseline)[:, t0:t1, :]
@@ -152,7 +148,7 @@ def compute_evoked_kernel_aux_loss(
         if s_tuple:
             sigs.setdefault(s_tuple, []).append(b)
 
-    k_losses, d_losses = [], []
+    k_losses, d_losses, s_losses = [], [], []
     for grp in sigs.values():
         m_grp = valid[grp] & hop1[grp].unsqueeze(1)
         if not torch.any(m_grp):
@@ -172,9 +168,32 @@ def compute_evoked_kernel_aux_loss(
             dk_p = k_pred[1:] - k_pred[:-1]
             dk_t = k_true[1:] - k_true[:-1]
             d_losses.append(F.smooth_l1_loss(dk_p[diff_ok], dk_t[diff_ok], beta=0.05))
+        if return_shape:
+            st_m = step_ok.to(dtype=yp_ev.dtype)
+            kp_m = k_pred * st_m
+            kt_m = k_true * st_m
+            norm_p = torch.sqrt((kp_m * kp_m).sum(dim=0) + 1e-6)
+            norm_t = torch.sqrt((kt_m * kt_m).sum(dim=0) + 1e-6)
+            valid_col = (step_ok.sum(dim=0) >= 4) & ((kt_m * kt_m).sum(dim=0) > 1e-4)
+            if torch.any(valid_col):
+                cos_k = (kp_m * kt_m).sum(dim=0)[valid_col] / (norm_p[valid_col] * norm_t[valid_col])
+                s_losses.append((1.0 - cos_k).mean())
+            if torch.any(diff_ok):
+                dm = diff_ok.to(dtype=yp_ev.dtype)
+                dkp_m = (k_pred[1:] - k_pred[:-1]) * dm
+                dkt_m = (k_true[1:] - k_true[:-1]) * dm
+                dnorm_p = torch.sqrt((dkp_m * dkp_m).sum(dim=0) + 1e-6)
+                dnorm_t = torch.sqrt((dkt_m * dkt_m).sum(dim=0) + 1e-6)
+                valid_dcol = (diff_ok.sum(dim=0) >= 3) & ((dkt_m * dkt_m).sum(dim=0) > 1e-4)
+                if torch.any(valid_dcol):
+                    cos_dk = (dkp_m * dkt_m).sum(dim=0)[valid_dcol] / (dnorm_p[valid_dcol] * dnorm_t[valid_dcol])
+                    s_losses.append((1.0 - cos_dk).mean())
 
     kernel_loss = torch.stack(k_losses).mean() if k_losses else zero
     dyn_loss = torch.stack(d_losses).mean() if d_losses else zero
+    if return_shape:
+        shape_loss = torch.stack(s_losses).mean() if s_losses else zero
+        return kernel_loss, dyn_loss, shape_loss
     return kernel_loss, dyn_loss
 
 
@@ -192,12 +211,14 @@ def _aux_kernel_step(
     drift_gate: torch.Tensor | None = None,
     evoked_window_vols: int = 16,
     baseline_mode: str = "linear",
+    shape_w: float = 0.0,
 ) -> float:
     """Single optimization step on differentiable paired-counterfactual kernel/dynamics auxiliary loss."""
     aux_opt.zero_grad()
     B, n_t, _ = stim.shape
     has_pre = bool(getattr(model.decoder, "use_prestim_encoder", False))
     has_ssm = getattr(model.decoder, "latent_ssm", None) is not None
+    has_tone = bool(getattr(model.decoder, "prestim_tone_bias", False))
     guide_kw = dict(ExternalInput=stim, mask=None, y=None, noise_scale=noise)
     if has_pre or has_ssm:
         guide_kw["pre_stim_obs"] = y[:, :pre_vols, :]
@@ -214,7 +235,7 @@ def _aux_kernel_step(
         noise_scale=torch.cat([noise, noise], dim=0),
         sample_obs=False,
     )
-    if has_pre or has_ssm:
+    if has_pre or has_ssm or has_tone:
         stacked_kw["pre_stim_obs"] = torch.cat([y[:, :pre_vols, :], y[:, :pre_vols, :]], dim=0)
         stacked_kw["pre_stim_mask"] = torch.cat([mask[:, :pre_vols, :], mask[:, :pre_vols, :]], dim=0)
         if drift_gate is not None:
@@ -226,7 +247,7 @@ def _aux_kernel_step(
         stacked_kw["ssm_eps"] = torch.cat([eps, eps], dim=0)
 
     out = pyro.condition(model, data=ps)(**stacked_kw)
-    k_loss, d_loss = compute_evoked_kernel_aux_loss(
+    k_loss, d_loss, s_loss = compute_evoked_kernel_aux_loss(
         out[:B],
         out[B:],
         y,
@@ -236,8 +257,9 @@ def _aux_kernel_step(
         pre_vols=pre_vols,
         evoked_window_vols=evoked_window_vols,
         baseline_mode=baseline_mode,
+        return_shape=True,
     )
-    tot = float(kernel_w) * k_loss + float(dyn_w) * d_loss
+    tot = float(kernel_w) * k_loss + float(dyn_w) * d_loss + float(shape_w) * s_loss
     if tot.requires_grad:
         tot.backward()
         torch.nn.utils.clip_grad_norm_([p for p in model.parameters() if p.requires_grad], 5.0)
@@ -429,6 +451,7 @@ def _aux_combined_step(
     worm_id=None,
     evoked_window_vols: int = 16,
     baseline_mode: str = "linear",
+    shape_w: float = 0.0,
 ) -> float:
     """Single fused optimization step covering kernel, dynamics, multi-horizon rollout, and overshooting losses."""
     aux_opt.zero_grad()
@@ -436,6 +459,7 @@ def _aux_combined_step(
     has_pre = bool(getattr(model.decoder, "use_prestim_encoder", False))
     ssm = getattr(model.decoder, "latent_ssm", None)
     has_ssm = ssm is not None
+    has_tone = bool(getattr(model.decoder, "prestim_tone_bias", False))
     guide_kw = dict(ExternalInput=stim, mask=None, y=None, noise_scale=noise)
     if has_pre or has_ssm:
         guide_kw["pre_stim_obs"] = y[:, :pre_vols, :]
@@ -446,8 +470,8 @@ def _aux_combined_step(
     ps = extract_and_expand_posterior_samples(tr, repeat_factor=2)
 
     stim_2 = torch.cat([stim, torch.zeros_like(stim)], dim=0)
-    pre_obs_2 = torch.cat([y[:, :pre_vols, :], y[:, :pre_vols, :]], dim=0) if (has_pre or has_ssm) else None
-    pre_msk_2 = torch.cat([mask[:, :pre_vols, :], mask[:, :pre_vols, :]], dim=0) if (has_pre or has_ssm) else None
+    pre_obs_2 = torch.cat([y[:, :pre_vols, :], y[:, :pre_vols, :]], dim=0) if (has_pre or has_ssm or has_tone) else None
+    pre_msk_2 = torch.cat([mask[:, :pre_vols, :], mask[:, :pre_vols, :]], dim=0) if (has_pre or has_ssm or has_tone) else None
     drift_gate_2 = None
     if (has_pre or has_ssm) and drift_gate is not None:
         if drift_gate.dim() >= 2:
@@ -480,7 +504,7 @@ def _aux_combined_step(
     y_stim, y_zero = roll_out[0][:B], roll_out[0][B:]
     z_post_stim = roll_out[3][:B] if (has_ssm and len(roll_out) > 3 and roll_out[3] is not None) else None
 
-    k_loss, d_loss = compute_evoked_kernel_aux_loss(
+    k_loss, d_loss, s_loss = compute_evoked_kernel_aux_loss(
         y_stim,
         y_zero,
         y,
@@ -490,8 +514,9 @@ def _aux_combined_step(
         pre_vols=pre_vols,
         evoked_window_vols=evoked_window_vols,
         baseline_mode=baseline_mode,
+        return_shape=True,
     )
-    tot = float(kernel_w) * k_loss + float(dyn_w) * d_loss
+    tot = float(kernel_w) * k_loss + float(dyn_w) * d_loss + float(shape_w) * s_loss
     if float(rollout_w) > 0.0:
         tot = tot + float(rollout_w) * compute_multi_horizon_rollout_loss(y_stim, y, mask, pre_vols=pre_vols)
     if float(overshoot_w) > 0.0 and has_ssm:
@@ -581,6 +606,7 @@ def _is_observer_param_name(name: str, train_obs_sigma: bool = True) -> bool:
     return (
         ("prestim_encoder" in name)
         or ("prestim_q" in name)
+        or ("prestim_tone_alpha" in name)
         or ("latent_ssm" in name)
         or ("U_chem" in name)
         or ("U_stim" in name)
@@ -669,6 +695,14 @@ def main() -> None:
                         help="Use C. elegans graded rest (-45 mV), polarity-symmetric Glu/ACh E_rev, and shifted v_th_ca window")
     parser.add_argument("--nt-class-priors", action="store_true",
                         help="Use 3-tier Dale-law NT class lookup and hierarchical per-class/per-presynaptic priors")
+    parser.add_argument("--receptor-bipolar-priors", action="store_true",
+                        help="Symmetric bipolar ACh E_rev prior (-35mV +/- 45mV) + postsynaptic receptor bias by NT class")
+    parser.add_argument("--syn-second-order", action="store_true",
+                        help="Shared 4-NT-class 2nd-order bi-exponential synaptic rise/decay dynamics")
+    parser.add_argument("--prestim-tone-bias", action="store_true",
+                        help="Shift initial membrane potential at inject_t by bounded tanh(alpha * y_pre_mean) while keeping b_baseline anchored")
+    parser.add_argument("--prestim-tone-max-dv", default=0.010, type=float,
+                        help="Max voltage shift (V) for --prestim-tone-bias")
     parser.add_argument("--per-edge-release", action="store_true",
                         help="Learn per-edge V_rest/V_slope residuals on top of per-neuron release values")
     parser.add_argument("--per-neuron-stim-gain", action="store_true",
@@ -751,6 +785,10 @@ def main() -> None:
                         help="Auxiliary pair-level 1-hop response kernel K_ij(t) loss weight (0 disables)")
     parser.add_argument("--dynamics-loss-weight", default=0.0, type=float,
                         help="Auxiliary pair-level 1-hop temporal derivative dK_ij/dt loss weight (0 disables)")
+    parser.add_argument("--kernel-shape-loss-weight", default=0.0, type=float,
+                        help="Scale-invariant cosine + derivative waveform shape loss weight for 1-hop kernels (0 disables)")
+    parser.add_argument("--shuffle-stim-labels", action="store_true",
+                        help="Permute training/val stimulus tensors across trials (Exp 1.2 stimulus-label shuffled control)")
     parser.add_argument("--kernel-include-extrasyn", action="store_true",
                         help="Include extrasynaptic NP+MA edges in the auxiliary kernel supervision adjacency")
     parser.add_argument("--evoked-window-vols", default=16, type=int,
@@ -807,8 +845,18 @@ def main() -> None:
             "graded_inhibition_priors": bool(args.graded_inhibition_priors),
             "wide_kinetics_priors": bool(args.wide_kinetics_priors),
             "nt_class_priors": bool(args.nt_class_priors),
+            "receptor_bipolar_priors": bool(args.receptor_bipolar_priors),
+            "syn_second_order": bool(args.syn_second_order),
+            "prestim_tone_bias": bool(args.prestim_tone_bias),
         }
-        if (args.graded_inhibition_priors or args.wide_kinetics_priors or args.nt_class_priors)
+        if (
+            args.graded_inhibition_priors
+            or args.wide_kinetics_priors
+            or args.nt_class_priors
+            or args.receptor_bipolar_priors
+            or args.syn_second_order
+            or args.prestim_tone_bias
+        )
         else None
     )
 
@@ -891,6 +939,18 @@ def main() -> None:
             }
             val_info = {"val_recordings": len({dataset.meta[i]["rec_id"] for i in val_idx})}
             train_core_idx = list(train_idx)
+            if args.shuffle_stim_labels:
+                rng_sl = np.random.default_rng(int(args.seed) + 999)
+                for grp_idx in (train_core_idx, val_idx):
+                    if len(grp_idx) > 1:
+                        perm_sl = rng_sl.permutation(len(grp_idx))
+                        idx_arr = np.asarray(grp_idx, dtype=np.int64)
+                        dataset.stim_inputs[idx_arr] = dataset.stim_inputs[idx_arr[perm_sl]].clone()
+                print(
+                    f"Stimulus-label shuffle enabled (seed={int(args.seed)+999}): "
+                    f"permuted train ({len(train_core_idx)}) and val ({len(val_idx)}) stim_inputs; test kept intact",
+                    flush=True,
+                )
             train_ds = Subset(dataset, train_core_idx)
             test_ds = Subset(dataset, test_idx)
             val_ds = Subset(dataset, val_idx) if val_idx else None
@@ -917,6 +977,18 @@ def main() -> None:
                 val_idx = []
                 val_info = {"val_recordings": 0}
                 val_ds = None
+            if args.shuffle_stim_labels:
+                rng_sl = np.random.default_rng(int(args.seed) + 999)
+                for grp_idx in (train_core_idx, val_idx):
+                    if len(grp_idx) > 1:
+                        perm_sl = rng_sl.permutation(len(grp_idx))
+                        idx_arr = np.asarray(grp_idx, dtype=np.int64)
+                        dataset.stim_inputs[idx_arr] = dataset.stim_inputs[idx_arr[perm_sl]].clone()
+                print(
+                    f"Stimulus-label shuffle enabled (seed={int(args.seed)+999}): "
+                    f"permuted train ({len(train_core_idx)}) and val ({len(val_idx)}) stim_inputs; test kept intact",
+                    flush=True,
+                )
             train_ds = Subset(dataset, train_core_idx)
             print(
                 f"Dataset ready ({source_label}): train={len(train_ds)} trials "
@@ -987,6 +1059,8 @@ def main() -> None:
         shuffle_disjoint=args.shuffle_disjoint,
         graded_inhibition_priors=args.graded_inhibition_priors,
         nt_class_priors=args.nt_class_priors,
+        receptor_bipolar_priors=args.receptor_bipolar_priors,
+        syn_second_order=args.syn_second_order,
     )
     step_model.Neuron.conductance.clamp_unit_leak = args.clamp_unit_leak
     if args.shuffle_connectome is not None and not args.use_model_adj_for_supervision:
@@ -1042,6 +1116,8 @@ def main() -> None:
         num_worms=num_train_worms,
         ssm_prestim_physics=not args.no_ssm_prestim_physics,
         wide_kinetics_priors=args.wide_kinetics_priors,
+        prestim_tone_bias=args.prestim_tone_bias,
+        prestim_tone_max_dv=args.prestim_tone_max_dv,
     )
     model = vae.VAElegans(
         rec_model,
@@ -1117,7 +1193,11 @@ def main() -> None:
     else:
         optim = pyro.optim.ClippedAdam({"lr": args.lr, "clip_norm": 10.0})
     svi = SVI(model, model.guide, optim, Trace_ELBO())
-    use_kernel_aux = (float(args.kernel_loss_weight) > 0.0) or (float(args.dynamics_loss_weight) > 0.0)
+    use_kernel_aux = (
+        (float(args.kernel_loss_weight) > 0.0)
+        or (float(args.dynamics_loss_weight) > 0.0)
+        or (float(args.kernel_shape_loss_weight) > 0.0)
+    )
     use_rollout_aux = (float(args.rollout_loss_weight) > 0.0) or (float(args.overshoot_loss_weight) > 0.0)
     use_aux = use_kernel_aux or use_rollout_aux
     if use_aux:
@@ -1192,6 +1272,7 @@ def main() -> None:
                     drift_gate=drift_gate, worm_id=worm_id,
                     evoked_window_vols=args.evoked_window_vols,
                     baseline_mode=args.evoked_baseline_mode,
+                    shape_w=args.kernel_shape_loss_weight,
                 )
             elif use_kernel_aux and aux_opt is not None:
                 aux_loss_sum += _aux_kernel_step(
@@ -1200,6 +1281,7 @@ def main() -> None:
                     drift_gate=drift_gate,
                     evoked_window_vols=args.evoked_window_vols,
                     baseline_mode=args.evoked_baseline_mode,
+                    shape_w=args.kernel_shape_loss_weight,
                 )
             elif use_rollout_aux and aux_opt is not None:
                 aux_loss_sum += _aux_rollout_overshoot_step(

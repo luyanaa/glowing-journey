@@ -693,7 +693,8 @@ def _summarize_metrics(m: Dict[str, float]) -> Dict[str, float]:
         "evoked_hop2_r2", "evoked_hop2_r",
         "pair_evoked_hop1_count", "pair_evoked_hop1_r", "pair_evoked_hop1_r2", "pair_evoked_hop1_sign_acc",
         "kernel_hop1_n_pairs", "kernel_hop1_r", "kernel_hop1_r2", "kernel_hop1_auc_r",
-        "kernel_hop1_peak_latency_mae_s", "kernel_hop1_fft_r",
+        "kernel_hop1_observed_r", "kernel_hop1_observed_r2",
+        "kernel_hop1_peak_latency_mae_s", "kernel_hop1_observed_peak_latency_mae_s", "kernel_hop1_fft_r",
         "evoked_np_only_r2", "evoked_np_only_r",
         "evoked_np_no_hop12_r2", "evoked_np_no_hop12_r",
     )
@@ -731,6 +732,7 @@ def evaluate_online_ttt(
     history_bins: Sequence[Tuple[int, int]] = ((0, 0), (1, 3), (4, 8), (9, 999)),
     zero_shot_batch_size: int = 64,
     paired_zero_shot: bool = False,
+    observed_kernels: bool = False,
 ) -> Dict:
     """Run causal prequential TTT; paired zero-shot uses the online per-target RNG stream."""
     if k_tier_schedule not in ("none", "t1_then_t2", "ttt_c_then_e", "ttt_c_then_d"):
@@ -928,6 +930,7 @@ def evaluate_online_ttt(
         np_adjacency=np_adjacency,
         ma_adjacency=ma_adjacency,
         dt_obs=dt_obs,
+        observed_kernels=bool(observed_kernels),
     )
 
     learning_curve: Dict[str, Dict] = {}
@@ -1025,6 +1028,7 @@ def _load_checkpoint_model(
     pyro.clear_param_store()
     snap = torch.load(ckpt_path, map_location=device, weights_only=False)
     observer_config = snap.get("OBSERVER_CONFIG")
+    model_config = snap.get("MODEL_CONFIG", {}) or {}
     ms = snap["MODEL_STATE"]
     ms_keys = set(ms.keys())
     per_neuron_stim_gain = args.per_neuron_stim_gain or any("guide.stim_gain_vec" in k for k in ms_keys)
@@ -1032,7 +1036,10 @@ def _load_checkpoint_model(
     per_neuron_kinetics = args.per_neuron_kinetics or (tau_ca_t is not None and tau_ca_t.ndim >= 1 and tau_ca_t.numel() > 1)
     per_edge_release = args.per_edge_release or ("guide.v_rest_edge_loc_unconstrained" in ms_keys)
     split_extrasyn = args.split_extrasynaptic or any("guide.extrasyn_np_gain_z" in k or "guide.extrasyn_ma_gain_z" in k for k in ms_keys)
-    use_syn_filter = args.syn_filter or any("guide.tau_syn_loc" in k for k in ms_keys)
+    eff_syn_second_order = bool(model_config.get("syn_second_order", False) or any("tau_syn_rise_class" in k for k in ms_keys))
+    eff_receptor_bipolar = bool(model_config.get("receptor_bipolar_priors", False) or any("wicks_E_rev_post_by_nt_z" in k for k in ms_keys))
+    eff_prestim_tone = bool(model_config.get("prestim_tone_bias", False) or any("prestim_tone_alpha" in k for k in ms_keys))
+    use_syn_filter = args.syn_filter or eff_syn_second_order or any("guide.tau_syn_loc" in k for k in ms_keys)
     use_extrasyn = bool(args.use_extrasynaptic or split_extrasyn or any("guide.extrasyn_gain_z" in k for k in ms_keys))
     use_prestim = (not args.no_prestim_encoder) and any("decoder.prestim_encoder." in k for k in ms_keys)
     prestim_oscillatory = args.prestim_oscillatory or any("decoder.prestim_encoder.osc_out" in k for k in ms_keys)
@@ -1110,6 +1117,8 @@ def _load_checkpoint_model(
         use_syn_filter=use_syn_filter,
         shuffle_seed=shuffle_seed,
         shuffle_disjoint=bool(getattr(args, "shuffle_disjoint", False)),
+        receptor_bipolar_priors=eff_receptor_bipolar,
+        syn_second_order=eff_syn_second_order,
     )
     if observer_config is not None:
         if not ssm_state_observer or observer_config["heterogeneous_leak_gauge"] != (leak_gauge == "zero_mean_log"):
@@ -1147,6 +1156,7 @@ def _load_checkpoint_model(
         worm_latent_dim=worm_dim_ckpt,
         num_worms=num_worms_ckpt,
         ssm_prestim_physics=observer_config["ssm_prestim_physics"] if observer_config is not None else True,
+        prestim_tone_bias=eff_prestim_tone,
     )
     model = vae.VAElegans(
         rec,

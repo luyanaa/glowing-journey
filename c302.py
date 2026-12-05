@@ -1,6 +1,6 @@
 import math
 from collections import Counter
-from typing import Dict, List, Optional, Tuple, Union
+from typing import Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -395,6 +395,8 @@ class WicksSynapse(PyroModule):
         graded_inhibition_priors: bool = False,
         nt_class=None,
         nt_class_priors: bool = False,
+        receptor_bipolar_priors: bool = False,
+        syn_second_order: bool = False,
     ):
         super().__init__()
         src = np.asarray(synapseInput, dtype=np.int64).reshape(-1)
@@ -410,6 +412,8 @@ class WicksSynapse(PyroModule):
         self.use_syn_filter = bool(use_syn_filter)
         self.graded_inhibition_priors = bool(graded_inhibition_priors)
         self.nt_class_priors = bool(nt_class_priors)
+        self.receptor_bipolar_priors = bool(receptor_bipolar_priors)
+        self.syn_second_order = bool(syn_second_order)
         self.register_buffer("synapseInput", torch.as_tensor(src, dtype=torch.long))
         self.register_buffer("synapseOutput", torch.as_tensor(dst, dtype=torch.long))
         self.register_buffer("synapseWeight", torch.as_tensor(w, dtype=torch.float32))
@@ -421,8 +425,9 @@ class WicksSynapse(PyroModule):
             )
         else:
             nt_cls_t = torch.empty(0, dtype=torch.long)
-        # Keep non-persistent unless nt_class_priors=True so legacy checkpoints load strictly.
-        self.register_buffer("nt_class", nt_cls_t, persistent=self.nt_class_priors)
+        # Keep non-persistent unless an NT-aware mode is active so legacy checkpoints load strictly.
+        persist_nt = bool(self.nt_class_priors or self.receptor_bipolar_priors or self.syn_second_order)
+        self.register_buffer("nt_class", nt_cls_t, persistent=persist_nt)
 
         self.register_buffer("_dev_ref", torch.tensor(0.0))
         if self.inputSize > 0:
@@ -481,7 +486,15 @@ class WicksSynapse(PyroModule):
             else:
                 self.register_buffer("v_rest_edge_delta", torch.empty(0, dtype=torch.float32))
                 self.register_buffer("v_slope_edge_logdelta", torch.empty(0, dtype=torch.float32))
-            if self.use_syn_filter:
+            if self.use_syn_filter and self.syn_second_order:
+                self.tau_syn_rise_class = _sample_lognormal(
+                    self, math.log(0.35), 0.7, shape=(4,), to_event=1
+                )
+                self.tau_syn_decay_class = _sample_lognormal(
+                    self, math.log(1.2), 0.7, shape=(4,), to_event=1
+                )
+                self.register_buffer("tau_syn", torch.empty(0, dtype=torch.float32), persistent=False)
+            elif self.use_syn_filter:
                 # Per-presynaptic-neuron chemical vesicle/receptor first-order filter tau_syn (s)
                 self.tau_syn = _sample_lognormal(
                     self, math.log(0.6), 0.7, shape=(pre_param_dim,), to_event=1
@@ -499,18 +512,31 @@ class WicksSynapse(PyroModule):
 
     def build_weight_matrices(
         self, n_neurons: int, device: torch.device, dtype: torch.dtype
-    ) -> Optional[Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]]:
+    ) -> Optional[Tuple[torch.Tensor, ...]]:
         """Assemble differentiable dense (N, N) drive/conductance matrices for shared presynaptic params."""
         if self.inputSize == 0 or not self.share_presynaptic or self.per_edge_release:
             return None
         g_w = (torch.clamp(self.g_max, min=0.0) * self.synapseWeight).to(dtype=dtype)
         # Physiological reversal potential guardrail [-95 mV, +30 mV] prevents unphysical +/-200 mV runaway
         e_rev = torch.clamp(self.E_rev, min=-0.095, max=0.030).to(dtype=dtype)
+        v_rest = self.V_rest.to(dtype=dtype)
+        v_slope = torch.clamp(self.V_slope, min=1e-3).to(dtype=dtype)
+        if self.syn_second_order:
+            zeros_c = torch.zeros((4, n_neurons, n_neurons), device=device, dtype=dtype)
+            w_cond_c = zeros_c.index_put(
+                (self.nt_class, self.synapseInput, self.synapseOutput), g_w, accumulate=True
+            )
+            w_drive_c = zeros_c.index_put(
+                (self.nt_class, self.synapseInput, self.synapseOutput), g_w * e_rev, accumulate=True
+            )
+            w_both = torch.cat(
+                [w_drive_c.reshape(4 * n_neurons, n_neurons), w_cond_c.reshape(4 * n_neurons, n_neurons)],
+                dim=1,
+            )
+            return w_drive_c, w_cond_c, v_rest, v_slope, w_both
         zeros = torch.zeros((n_neurons, n_neurons), device=device, dtype=dtype)
         w_cond = zeros.index_put((self.synapseInput, self.synapseOutput), g_w, accumulate=True)
         w_drive = zeros.index_put((self.synapseInput, self.synapseOutput), g_w * e_rev, accumulate=True)
-        v_rest = self.V_rest.to(dtype=dtype)
-        v_slope = torch.clamp(self.V_slope, min=1e-3).to(dtype=dtype)
         return w_drive, w_cond, v_rest, v_slope
 
     def forward_terms(
@@ -531,6 +557,16 @@ class WicksSynapse(PyroModule):
                     inputSignal.shape[-1], inputSignal.device, inputSignal.dtype
                 )
             )
+            if self.syn_second_order:
+                v_rest, v_slope, w_both = mats[2], mats[3], mats[4]
+                if pre_act is not None:
+                    act_c = pre_act.reshape(*pre_act.shape[:-2], 4 * pre_act.shape[-1])
+                else:
+                    act_1 = torch.sigmoid((inputSignal - v_rest) / v_slope)
+                    act_c = act_1.unsqueeze(-2).expand(*act_1.shape[:-1], 4, act_1.shape[-1]).reshape(
+                        *act_1.shape[:-1], 4 * act_1.shape[-1]
+                    )
+                return (act_c @ w_both).chunk(2, dim=-1)
             if len(mats) >= 5 and mats[4] is not None:
                 v_rest, v_slope, w_both = mats[2], mats[3], mats[4]
                 act = pre_act if pre_act is not None else torch.sigmoid((inputSignal - v_rest) / v_slope)
@@ -544,7 +580,9 @@ class WicksSynapse(PyroModule):
         dim = 0 if inputSignal.dim() == 1 else 1
         if pre_act is not None:
             act = pre_act
-            if self.share_presynaptic and not self.per_edge_release and act.shape[-1] != self.inputSize:
+            if self.syn_second_order and pre_act.dim() >= 2 and pre_act.shape[-2] == 4:
+                act = pre_act[self.nt_class, self.synapseInput] if dim == 0 else pre_act[:, self.nt_class, self.synapseInput]
+            elif self.share_presynaptic and not self.per_edge_release and act.shape[-1] != self.inputSize:
                 act = torch.index_select(act, dim, self.synapseInput)
         else:
             pre_v = torch.index_select(inputSignal, dim, self.synapseInput)
@@ -639,6 +677,8 @@ class synapseLayer(PyroModule):
         fix_wired_mut: bool = False,
         graded_inhibition_priors: bool = False,
         nt_class_priors: bool = False,
+        receptor_bipolar_priors: bool = False,
+        syn_second_order: bool = False,
     ):
         super().__init__()
         self.per_edge_release = bool(per_edge_release)
@@ -654,6 +694,8 @@ class synapseLayer(PyroModule):
         self.fix_wired_mut = bool(fix_wired_mut)
         self.graded_inhibition_priors = bool(graded_inhibition_priors)
         self.nt_class_priors = bool(nt_class_priors)
+        self.receptor_bipolar_priors = bool(receptor_bipolar_priors)
+        self.syn_second_order = bool(syn_second_order)
         self._mod_v_rest = -0.028 if self.graded_inhibition_priors else -0.042
         cond_scale = 2.0 if self.dimensionless else 1.0
         wicks_tuple = synapseList["Wicks"]
@@ -683,6 +725,8 @@ class synapseLayer(PyroModule):
             graded_inhibition_priors=self.graded_inhibition_priors,
             nt_class=nt_class,
             nt_class_priors=self.nt_class_priors,
+            receptor_bipolar_priors=self.receptor_bipolar_priors,
+            syn_second_order=self.syn_second_order,
         )
         self.general = GeneralSynapse(
             self.Gap_Junction_SRC,
@@ -757,12 +801,20 @@ class synapseLayer(PyroModule):
                 accumulate=True,
             )
         wicks_mats = self.wicks.build_weight_matrices(n_neurons, device, dtype)
-        if wicks_mats is not None:
+        if wicks_mats is not None and len(wicks_mats) == 4:
             wicks_mats = (*wicks_mats, torch.cat([wicks_mats[0], wicks_mats[1]], dim=1))
         alpha_syn = None
+        alpha_rise = None
+        alpha_decay = None
         if self.use_syn_filter and self.wicks.inputSize > 0:
-            tau_syn = torch.clamp(self.wicks.tau_syn.to(device=device, dtype=dtype), min=0.02, max=15.0)
-            alpha_syn = torch.exp(-float(dt) / tau_syn)
+            if self.wicks.syn_second_order:
+                tau_r = torch.clamp(self.wicks.tau_syn_rise_class.to(device=device, dtype=dtype), min=0.02, max=15.0)
+                tau_d = torch.clamp(self.wicks.tau_syn_decay_class.to(device=device, dtype=dtype), min=0.02, max=15.0)
+                alpha_rise = torch.exp(-float(dt) / tau_r)
+                alpha_decay = torch.exp(-float(dt) / tau_d)
+            else:
+                tau_syn = torch.clamp(self.wicks.tau_syn.to(device=device, dtype=dtype), min=0.02, max=15.0)
+                alpha_syn = torch.exp(-float(dt) / tau_syn)
         return {
             "wicks": wicks_mats,
             "general": self.general.build_weight_matrix(n_neurons, device, dtype),
@@ -772,6 +824,8 @@ class synapseLayer(PyroModule):
             "alpha_np": alpha_np,
             "alpha_ma": alpha_ma,
             "alpha_syn": alpha_syn,
+            "alpha_rise": alpha_rise,
+            "alpha_decay": alpha_decay,
         }
 
     def init_syn_states(
@@ -783,11 +837,11 @@ class synapseLayer(PyroModule):
             w_mats = None if syn_cache is None else syn_cache.get("wicks")
             if w_mats is not None and self.wicks.share_presynaptic and not self.wicks.per_edge_release:
                 v_rest, v_slope = w_mats[2], w_mats[3]
-                states["chem"] = torch.sigmoid((v_rest_eq - v_rest) / v_slope)
+                chem_eq = torch.sigmoid((v_rest_eq - v_rest) / v_slope)
             elif self.wicks.share_presynaptic and not self.wicks.per_edge_release:
                 v_rest = self.wicks.V_rest.to(device=v_rest_eq.device, dtype=v_rest_eq.dtype)
                 v_slope = torch.clamp(self.wicks.V_slope, min=1e-3).to(device=v_rest_eq.device, dtype=v_rest_eq.dtype)
-                states["chem"] = torch.sigmoid((v_rest_eq - v_rest) / v_slope)
+                chem_eq = torch.sigmoid((v_rest_eq - v_rest) / v_slope)
             else:
                 dim = 0 if v_rest_eq.dim() == 1 else 1
                 pre_v = torch.index_select(v_rest_eq, dim, self.wicks.synapseInput)
@@ -800,7 +854,15 @@ class synapseLayer(PyroModule):
                 else:
                     vr = self.wicks.V_rest
                     vs = torch.clamp(self.wicks.V_slope, min=1e-3)
-                states["chem"] = torch.sigmoid((pre_v - vr.to(dtype=v_rest_eq.dtype)) / vs.to(dtype=v_rest_eq.dtype))
+                chem_eq = torch.sigmoid((pre_v - vr.to(dtype=v_rest_eq.dtype)) / vs.to(dtype=v_rest_eq.dtype))
+            if self.wicks.syn_second_order and self.wicks.share_presynaptic and not self.wicks.per_edge_release:
+                chem_c = chem_eq.unsqueeze(-2).expand(*chem_eq.shape[:-1], 4, chem_eq.shape[-1]).clone()
+                states["chem"] = chem_c
+                states["chem_rise"] = chem_c.clone()
+            else:
+                states["chem"] = chem_eq
+                if self.wicks.syn_second_order:
+                    states["chem_rise"] = chem_eq.clone()
         if self.use_extrasynaptic and self.split_extrasynaptic:
             mod_eq = torch.sigmoid((v_rest_eq - self._mod_v_rest) / 0.012)
             if len(self.NP_SRC) > 0:
@@ -823,37 +885,60 @@ class synapseLayer(PyroModule):
 
         pre_act = None
         if self.use_syn_filter and self.wicks.inputSize > 0 and syn_states is not None and "chem" in syn_states:
-            alpha_syn = None if syn_cache is None else syn_cache.get("alpha_syn")
-            if alpha_syn is None:
-                tau_syn = torch.clamp(
-                    self.wicks.tau_syn.to(device=inputSignal.device, dtype=inputSignal.dtype),
-                    min=0.02, max=15.0,
-                )
-                alpha_syn = torch.exp(-float(dt) / tau_syn)
-            if self.wicks.share_presynaptic and not self.wicks.per_edge_release:
+            if self.wicks.syn_second_order:
+                alpha_rise = None if syn_cache is None else syn_cache.get("alpha_rise")
+                alpha_decay = None if syn_cache is None else syn_cache.get("alpha_decay")
+                if alpha_rise is None or alpha_decay is None:
+                    tau_r = torch.clamp(self.wicks.tau_syn_rise_class.to(device=inputSignal.device, dtype=inputSignal.dtype), min=0.02, max=15.0)
+                    tau_d = torch.clamp(self.wicks.tau_syn_decay_class.to(device=inputSignal.device, dtype=inputSignal.dtype), min=0.02, max=15.0)
+                    alpha_rise = torch.exp(-float(dt) / tau_r)
+                    alpha_decay = torch.exp(-float(dt) / tau_d)
                 if wicks_cache is not None:
                     v_rest, v_slope = wicks_cache[2], wicks_cache[3]
                 else:
                     v_rest = self.wicks.V_rest.to(dtype=inputSignal.dtype)
                     v_slope = torch.clamp(self.wicks.V_slope, min=1e-3).to(dtype=inputSignal.dtype)
                 act_inst = torch.sigmoid((inputSignal - v_rest) / v_slope)
+                ar = alpha_rise.view(*([1] * (act_inst.dim() - 1)), 4, 1)
+                ad = alpha_decay.view(*([1] * (act_inst.dim() - 1)), 4, 1)
+                r_prev = syn_states.get("chem_rise", syn_states["chem"])
+                r_next = ar * r_prev + (1.0 - ar) * act_inst.unsqueeze(-2)
+                s_next = ad * syn_states["chem"] + (1.0 - ad) * r_next
+                syn_states["chem_rise"] = r_next
+                syn_states["chem"] = s_next
+                pre_act = s_next
             else:
-                dim = 0 if inputSignal.dim() == 1 else 1
-                pre_v = torch.index_select(inputSignal, dim, self.wicks.synapseInput)
-                if self.wicks.per_edge_release:
-                    v_rest = self.wicks.V_rest[self.wicks.synapseInput] + self.wicks.v_rest_edge_delta
-                    v_slope = torch.clamp(
-                        self.wicks.V_slope[self.wicks.synapseInput] * torch.exp(self.wicks.v_slope_edge_logdelta),
-                        min=1e-3,
+                alpha_syn = None if syn_cache is None else syn_cache.get("alpha_syn")
+                if alpha_syn is None:
+                    tau_syn = torch.clamp(
+                        self.wicks.tau_syn.to(device=inputSignal.device, dtype=inputSignal.dtype),
+                        min=0.02, max=15.0,
                     )
+                    alpha_syn = torch.exp(-float(dt) / tau_syn)
+                if self.wicks.share_presynaptic and not self.wicks.per_edge_release:
+                    if wicks_cache is not None:
+                        v_rest, v_slope = wicks_cache[2], wicks_cache[3]
+                    else:
+                        v_rest = self.wicks.V_rest.to(dtype=inputSignal.dtype)
+                        v_slope = torch.clamp(self.wicks.V_slope, min=1e-3).to(dtype=inputSignal.dtype)
+                    act_inst = torch.sigmoid((inputSignal - v_rest) / v_slope)
                 else:
-                    v_rest = self.wicks.V_rest
-                    v_slope = torch.clamp(self.wicks.V_slope, min=1e-3)
-                act_inst = torch.sigmoid((pre_v - v_rest.to(dtype=inputSignal.dtype)) / v_slope.to(dtype=inputSignal.dtype))
-                if self.wicks.share_presynaptic and alpha_syn.numel() != act_inst.shape[-1]:
-                    alpha_syn = alpha_syn[self.wicks.synapseInput]
-            pre_act = alpha_syn * syn_states["chem"] + (1.0 - alpha_syn) * act_inst
-            syn_states["chem"] = pre_act
+                    dim = 0 if inputSignal.dim() == 1 else 1
+                    pre_v = torch.index_select(inputSignal, dim, self.wicks.synapseInput)
+                    if self.wicks.per_edge_release:
+                        v_rest = self.wicks.V_rest[self.wicks.synapseInput] + self.wicks.v_rest_edge_delta
+                        v_slope = torch.clamp(
+                            self.wicks.V_slope[self.wicks.synapseInput] * torch.exp(self.wicks.v_slope_edge_logdelta),
+                            min=1e-3,
+                        )
+                    else:
+                        v_rest = self.wicks.V_rest
+                        v_slope = torch.clamp(self.wicks.V_slope, min=1e-3)
+                    act_inst = torch.sigmoid((pre_v - v_rest.to(dtype=inputSignal.dtype)) / v_slope.to(dtype=inputSignal.dtype))
+                    if self.wicks.share_presynaptic and alpha_syn.numel() != act_inst.shape[-1]:
+                        alpha_syn = alpha_syn[self.wicks.synapseInput]
+                pre_act = alpha_syn * syn_states["chem"] + (1.0 - alpha_syn) * act_inst
+                syn_states["chem"] = pre_act
 
         drive_w, cond_w = self.wicks.forward_terms(
             inputSignal, cached=wicks_cache, pre_act=pre_act, edge_scale=edge_scale
@@ -1867,6 +1952,8 @@ class NematodeForStep(PyroModule):
         fix_wired_mut: bool = False,
         graded_inhibition_priors: bool = False,
         nt_class_priors: bool = False,
+        receptor_bipolar_priors: bool = False,
+        syn_second_order: bool = False,
     ):
         super().__init__()
         self.register_buffer("_dev_ref", torch.tensor(0.0))
@@ -1880,6 +1967,8 @@ class NematodeForStep(PyroModule):
         self.use_syn_filter = bool(use_syn_filter)
         self.graded_inhibition_priors = bool(graded_inhibition_priors)
         self.nt_class_priors = bool(nt_class_priors)
+        self.receptor_bipolar_priors = bool(receptor_bipolar_priors)
+        self.syn_second_order = bool(syn_second_order)
         cond_scale = 2.0 if self.dimensionless else 1.0
         self.Neuron = neuronLayer(
             neuronSize,
@@ -1905,6 +1994,8 @@ class NematodeForStep(PyroModule):
             fix_wired_mut=fix_wired_mut,
             graded_inhibition_priors=self.graded_inhibition_priors,
             nt_class_priors=self.nt_class_priors,
+            receptor_bipolar_priors=self.receptor_bipolar_priors,
+            syn_second_order=self.syn_second_order,
         )
         # Optogenetic Chrimson cation-channel conductance (nS, or dimensionless kappa=g/G when dimensionless=True)
         self.stim_e_rev = 0.0
@@ -2086,6 +2177,8 @@ class RecurrentNematode(PyroModule):
         strain_obs_calib: bool = False,
         ssm_prestim_physics: bool = True,
         wide_kinetics_priors: bool = False,
+        prestim_tone_bias: bool = False,
+        prestim_tone_max_dv: float = 0.010,
     ):
         super().__init__()
         self.model = model
@@ -2117,9 +2210,13 @@ class RecurrentNematode(PyroModule):
         self.worm_latent_dim = max(0, int(worm_latent_dim))
         self.num_worms = max(0, int(num_worms))
         self.strain_obs_calib = bool(strain_obs_calib)
+        self.prestim_tone_bias = bool(prestim_tone_bias)
+        self.prestim_tone_max_dv = float(prestim_tone_max_dv)
 
         self.register_buffer("_dev_ref", torch.tensor(0.0))
         neuron_size = getattr(model, "neuronSize", 300)
+        if self.prestim_tone_bias:
+            self.prestim_tone_alpha = nn.Parameter(torch.full((neuron_size,), 0.5))
         self.per_neuron_kinetics = bool(per_neuron_kinetics)
         self.graded_inhibition_priors = bool(getattr(model, "graded_inhibition_priors", False))
         self.wide_kinetics_priors = bool(wide_kinetics_priors)
@@ -2185,6 +2282,7 @@ class RecurrentNematode(PyroModule):
         worm_b_override: Optional[torch.Tensor] = None,
         return_latent_traj: bool = False,
         _skip_idle_pre: bool = True,
+        background_current: Optional[torch.Tensor] = None,
     ) -> Tuple[torch.Tensor, ...]:
         batch_size, n_t, n_neurons = stim_input.shape
         dt_sim = dt_obs / max(1, self.substeps)
@@ -2399,6 +2497,7 @@ class RecurrentNematode(PyroModule):
             and not is_observer
             and not has_sensory
             and voltage_clamp is None
+            and background_current is None
             and worm_edge_scale is None
             and getattr(self.model, "bnn_residual", None) is None
             and bool((stim_input[:, :inject_t].abs().max() == 0).item())
@@ -2422,6 +2521,10 @@ class RecurrentNematode(PyroModule):
                 if ssm_dv0 is not None and not is_observer:
                     v = v + ssm_dv0
                     ca = torch.clamp(ca + ssm_dca0, min=1e-4)
+                if self.prestim_tone_bias and pre_stim_obs is not None and inject_t > 0:
+                    v, ca, b, syn_states = self._apply_prestim_tone_bias(
+                        v, ca, b, syn_states, pre_stim_obs, pre_stim_mask, inject_t, v_th_ca, syn_cache
+                    )
 
             ssm_cur = None
             ar_res = None
@@ -2461,6 +2564,9 @@ class RecurrentNematode(PyroModule):
                     bg_cur = prestim_state[2] * bg_decay[t - inject_t, sub]
                 if ssm_cur is not None:
                     bg_cur = ssm_cur if bg_cur is None else (bg_cur + ssm_cur)
+                if background_current is not None:
+                    bg_ext_t = background_current[:, t, :]
+                    bg_cur = bg_ext_t if bg_cur is None else (bg_cur + bg_ext_t)
                 if self.stim_actuator:
                     stim_act = _advance_stim_actuator(
                         stim_act, ext_t, dt_sim, self.stim_tau_rise, self.stim_tau_decay,
@@ -2607,7 +2713,7 @@ class RecurrentNematode(PyroModule):
         if ext is None:
             ext = torch.zeros_like(v_clamp)
 
-        if (self.prestim_encoder is not None or self.latent_ssm is not None) and pre_obs is None and y_obs is not None:
+        if (self.prestim_encoder is not None or self.latent_ssm is not None or self.prestim_tone_bias) and pre_obs is None and y_obs is not None:
             t_cut = min(self.pre_vols, y_obs.shape[1])
             pre_obs = y_obs[:, :t_cut, :]
             pre_msk = None if obs_mask is None else obs_mask[:, :t_cut, :]
@@ -2724,6 +2830,41 @@ class RecurrentNematode(PyroModule):
             g_syn=PyroSample(dist.LogNormal(gap_loc, torch.clamp(gap_scale, min=1e-4)).to_event(1)),
         )
 
+    def _apply_prestim_tone_bias(
+        self,
+        v: torch.Tensor,
+        ca: torch.Tensor,
+        b: torch.Tensor,
+        syn_states: Optional[Dict[str, torch.Tensor]],
+        pre_stim_obs: torch.Tensor,
+        pre_stim_mask: Optional[torch.Tensor],
+        inject_t: int,
+        v_th_ca: torch.Tensor,
+        syn_cache: Optional[dict],
+    ):
+        """Shift initial membrane potential smoothly by pre-stimulus baseline ΔF/F0 while keeping b_baseline fixed."""
+        pre_end = min(int(inject_t), int(pre_stim_obs.shape[1]))
+        if pre_end <= 0:
+            return v, ca, b, syn_states
+        y_pre_win = pre_stim_obs[:, :pre_end, :]
+        if pre_stim_mask is not None:
+            m_pre_win = (pre_stim_mask[:, :pre_end, :] > 0.5).to(dtype=v.dtype)
+        else:
+            m_pre_win = torch.ones_like(y_pre_win, dtype=v.dtype)
+        cnt_pre = m_pre_win.sum(dim=1)
+        y_pre_mean = (torch.nan_to_num(y_pre_win, nan=0.0) * m_pre_win).sum(dim=1) / torch.clamp(cnt_pre, min=1.0)
+        has_obs_pre = (cnt_pre > 0).to(dtype=v.dtype)
+        alpha = self.prestim_tone_alpha.to(device=v.device, dtype=v.dtype)
+        dv_tone = self.prestim_tone_max_dv * torch.tanh(alpha * y_pre_mean) * has_obs_pre
+        v = v + dv_tone
+        ca_tone, b_tone, _ = self.gcamp.resting_state(v, v_th_ca=v_th_ca)
+        obs_bool = cnt_pre > 0
+        ca = torch.where(obs_bool, ca_tone, ca)
+        b = torch.where(obs_bool, b_tone, b)
+        if syn_states is not None:
+            syn_states = self.model.synapse.init_syn_states(v, syn_cache=syn_cache)
+        return v, ca, b, syn_states
+
     def rollout_online_filter(
         self,
         stim_input: torch.Tensor,
@@ -2732,10 +2873,12 @@ class RecurrentNematode(PyroModule):
         dt_obs: Optional[float] = None,
         pre_stim_obs: Optional[torch.Tensor] = None,
         pre_stim_mask: Optional[torch.Tensor] = None,
+        horizon: int = 1,
     ) -> torch.Tensor:
-        """Task-2 strictly causal online filtering: predicts y_t before assimilating y_obs_t."""
+        """Task-2 strictly causal k-step online filtering: predicts y_t using observations up to t - horizon."""
         if self.latent_ssm is None:
             raise RuntimeError("rollout_online_filter requires latent_ssm != None")
+        eff_horizon = max(1, int(horizon))
         squeezed = stim_input.dim() == 2
         if squeezed:
             stim_input = stim_input.unsqueeze(0)
@@ -2794,46 +2937,67 @@ class RecurrentNematode(PyroModule):
         stim_act = torch.zeros_like(v)
         decay_rise = math.exp(-dt_sim / max(self.stim_tau_rise, 1e-6))
         decay_decay = math.exp(-dt_sim / max(self.stim_tau_decay, 1e-6))
-        preds = []
-        for t in range(n_t):
-            if t == inject_t and ssm_dv0 is not None and not is_obs:
-                v = v + ssm_dv0
-                ca = torch.clamp(ca + ssm_dca0, min=1e-4)
+
+        def _clone_syn(s_dict):
+            return None if s_dict is None else {k: val.clone() for k, val in s_dict.items()}
+
+        def _step_one_frame(
+            t_idx: int, v_cur, ca_cur, b_cur, syn_cur, ssm_z_cur, ssm_art_cur, ar_cur, stim_act_cur
+        ):
+            syn_cur = _clone_syn(syn_cur)
+            if t_idx == inject_t:
+                if ssm_dv0 is not None and not is_obs:
+                    v_cur = v_cur + ssm_dv0
+                    ca_cur = torch.clamp(ca_cur + ssm_dca0, min=1e-4)
+                if self.prestim_tone_bias and pre_y is not None and inject_t > 0:
+                    v_cur, ca_cur, b_cur, syn_cur = self._apply_prestim_tone_bias(
+                        v_cur, ca_cur, b_cur, syn_cur, pre_y, pre_m, inject_t, v_th_ca, syn_cache
+                    )
             ssm_cur = None
             ar_res = None
-            if is_obs or t >= inject_t:
-                ssm_z = self.latent_ssm.step_latent(ssm_z, v, e_rest, A_mat=ssm_A, eps=None)
-                ssm_cur = self.latent_ssm.latent_current(ssm_z)
-                if ssm_art is not None:
-                    ssm_art = self.latent_ssm.step_artifact(ssm_art, A_art=ssm_A_art, eps=None)
-                if ar_state is not None:
-                    ar_state = self.latent_ssm.step_ar(ar_state)
-                    ar_res = self.latent_ssm.ar_residual(ar_state)
-            ext_t = stim_input[:, t, :]
+            if is_obs or t_idx >= inject_t:
+                ssm_z_cur = self.latent_ssm.step_latent(ssm_z_cur, v_cur, e_rest, A_mat=ssm_A, eps=None)
+                ssm_cur = self.latent_ssm.latent_current(ssm_z_cur)
+                if ssm_art_cur is not None:
+                    ssm_art_cur = self.latent_ssm.step_artifact(ssm_art_cur, A_art=ssm_A_art, eps=None)
+                if ar_cur is not None:
+                    ar_cur = self.latent_ssm.step_ar(ar_cur)
+                    ar_res = self.latent_ssm.ar_residual(ar_cur)
+            ext_t = stim_input[:, t_idx, :]
             for _ in range(self.substeps):
                 if self.stim_actuator:
-                    stim_act = _advance_stim_actuator(
-                        stim_act, ext_t, dt_sim, self.stim_tau_rise, self.stim_tau_decay,
+                    stim_act_cur = _advance_stim_actuator(
+                        stim_act_cur, ext_t, dt_sim, self.stim_tau_rise, self.stim_tau_decay,
                         decay_rise=decay_rise, decay_decay=decay_decay,
                     )
-                    ext_eff = stim_act
+                    ext_eff = stim_act_cur
                 else:
                     ext_eff = ext_t
-                v = self.model(
-                    v, ExternalInput=ext_eff, dt=dt_sim, sensory_states=sensory_states,
-                    syn_cache=syn_cache, BackgroundCurrent=ssm_cur, syn_states=syn_states,
+                v_cur = self.model(
+                    v_cur, ExternalInput=ext_eff, dt=dt_sim, sensory_states=sensory_states,
+                    syn_cache=syn_cache, BackgroundCurrent=ssm_cur, syn_states=syn_cur,
                     neuron_cache=neuron_cache, stim_gain_cached=stim_gain_cached,
                 )
-                ca, b = self.gcamp.step(v, ca, b, dt=dt_sim, v_th_ca=v_th_ca, cached=gcamp_cache)
-            y_t = gcamp_gain * (b - b_baseline) + gcamp_offset
-            if ssm_art is not None and (is_obs or t >= inject_t):
-                y_t = y_t + self.latent_ssm.obs_residual(ssm_art)
-            elif (is_obs or t >= inject_t) and not self.latent_ssm.split_obs_latent:
-                y_t = y_t + self.latent_ssm.obs_residual(ssm_z)
+                ca_cur, b_cur = self.gcamp.step(v_cur, ca_cur, b_cur, dt=dt_sim, v_th_ca=v_th_ca, cached=gcamp_cache)
+            y_t = gcamp_gain * (b_cur - b_baseline) + gcamp_offset
+            if ssm_art_cur is not None and (is_obs or t_idx >= inject_t):
+                y_t = y_t + self.latent_ssm.obs_residual(ssm_art_cur)
+            elif (is_obs or t_idx >= inject_t) and not self.latent_ssm.split_obs_latent:
+                y_t = y_t + self.latent_ssm.obs_residual(ssm_z_cur)
             if ar_res is not None:
                 y_t = y_t + ar_res
-            preds.append(y_t)
-            # Assimilate current frame y_obs[:, t, :] ONLY AFTER producing causal prediction y_t
+            return y_t, v_cur, ca_cur, b_cur, syn_cur, ssm_z_cur, ssm_art_cur, ar_cur, stim_act_cur
+
+        init_snap = (
+            v, ca, b, _clone_syn(syn_states), ssm_z, ssm_art, ar_state, stim_act
+        )
+        post_snaps = []
+        preds_h1 = []
+        for t in range(n_t):
+            y_t, v, ca, b, syn_states, ssm_z, ssm_art, ar_state, stim_act = _step_one_frame(
+                t, v, ca, b, syn_states, ssm_z, ssm_art, ar_state, stim_act
+            )
+            preds_h1.append(y_t)
             if is_obs:
                 obs_f = pre_y[:, t, :] if (t < inject_t and t < pre_y.shape[1]) else y_obs[:, t, :]
                 m_f = (torch.ones_like(y_t) if pre_m is None else pre_m[:, t, :]) if (t < inject_t and t < pre_y.shape[1]) else obs_mask[:, t, :]
@@ -2844,7 +3008,28 @@ class RecurrentNematode(PyroModule):
                 )
             elif t >= inject_t:
                 ssm_z = self.latent_ssm.filter_step(ssm_z, y_obs[:, t, :], obs_mask[:, t, :], y_t)
-        out = torch.stack(preds, dim=1)
+            if eff_horizon > 1:
+                post_snaps.append((
+                    v, ca, b, _clone_syn(syn_states), ssm_z, ssm_art, ar_state, stim_act
+                ))
+
+        if eff_horizon == 1:
+            out = torch.stack(preds_h1, dim=1)
+            return out.squeeze(0) if squeezed else out
+
+        preds_kh = []
+        for t in range(n_t):
+            src_s = t - eff_horizon
+            snap = init_snap if src_s < 0 else post_snaps[src_s]
+            vc, cac, bc, sync, zc, artc, arc, stimc = snap
+            k_start = 0 if src_s < 0 else (src_s + 1)
+            y_k = preds_h1[0]
+            for k in range(k_start, t + 1):
+                y_k, vc, cac, bc, sync, zc, artc, arc, stimc = _step_one_frame(
+                    k, vc, cac, bc, sync, zc, artc, arc, stimc
+                )
+            preds_kh.append(y_k)
+        out = torch.stack(preds_kh, dim=1)
         return out.squeeze(0) if squeezed else out
 
 
@@ -3028,9 +3213,19 @@ def _nt_to_reversal_prior(
     wide_amp_priors: bool = False,
     graded_inhibition_priors: bool = False,
     nt_class_priors: bool = False,
+    receptor_bipolar_priors: bool = False,
 ) -> Tuple[float, float]:
     """Map neurotransmitter annotation to chemical synapse reversal potential prior (Volts)."""
     nt = str(nt_str).strip()
+    if receptor_bipolar_priors:
+        if "GABA" in nt:
+            return -0.075, 0.018
+        if "Acetylcholine" in nt:
+            # Remove excitatory bias so inhibitory cholinergic Cl- channels (ACC-1..4/LGC-46) are learnable
+            return -0.035, 0.045
+        if "Glutamate" in nt:
+            return -0.035, 0.045
+        return -0.030, 0.040
     if graded_inhibition_priors:
         if "GABA" in nt:
             return -0.080, 0.018
@@ -3148,6 +3343,8 @@ def readConnectome(
     fix_wired_mut: bool = False,
     graded_inhibition_priors: bool = False,
     nt_class_priors: bool = False,
+    receptor_bipolar_priors: bool = False,
+    syn_second_order: bool = False,
 ):
     """Build C. elegans connectome step model aligned to the 300 canonical neuron IDs.
 
@@ -3160,7 +3357,7 @@ def readConnectome(
     sensory_df = pd.read_excel(path, sheet_name="Sensory")
     sensory_set = set(sensory_df["Neuron"].dropna().astype(str).map(_normalize_neuron_name))
 
-    if nt_class_priors:
+    if nt_class_priors or receptor_bipolar_priors or syn_second_order:
         nt_resolve = _build_nt_lookup_dale(path)
     else:
         nt_df = pd.read_excel(path, sheet_name="Connectome")
@@ -3217,6 +3414,7 @@ def readConnectome(
                 wide_amp_priors=wide_amp_priors,
                 graded_inhibition_priors=graded_inhibition_priors,
                 nt_class_priors=nt_class_priors,
+                receptor_bipolar_priors=receptor_bipolar_priors,
             )
             wicks_erev_loc.append(loc_v)
             wicks_erev_scale.append(scale_v)
@@ -3292,9 +3490,10 @@ def readConnectome(
     print("Gap Junction: ", len(gap_src))
     print("Chemical Synapse: ", len(wicks_src))
     print("Extrasynaptic Connection: ", len(generic_src), f"(NP={len(np_src)}, MA={len(ma_src)})")
+    include_nt_class = bool(nt_class_priors or receptor_bipolar_priors or syn_second_order)
     wicks_tuple = (
         (wicks_src, wicks_dst, wicks_w, wicks_erev_loc, wicks_erev_scale, wicks_nt_class)
-        if nt_class_priors
+        if include_nt_class
         else (wicks_src, wicks_dst, wicks_w, wicks_erev_loc, wicks_erev_scale)
     )
     synapse_list = {
@@ -3329,6 +3528,94 @@ def readConnectome(
             fix_wired_mut=fix_wired_mut,
             graded_inhibition_priors=graded_inhibition_priors,
             nt_class_priors=nt_class_priors,
+            receptor_bipolar_priors=receptor_bipolar_priors,
+            syn_second_order=syn_second_order,
         )
     model.register_buffer("sensory_mask", torch.from_numpy(sensory_mask))
     return model
+
+
+AMPHID_CHEMOSENSORY_NAMES: Tuple[str, ...] = (
+    "ASEL", "ASER", "ASHL", "ASHR", "AWCL", "AWCR", "AWAL", "AWAR",
+    "AWBL", "AWBR", "ADFL", "ADFR", "ADLL", "ADLR", "ASIL", "ASIR",
+    "ASJL", "ASJR", "ASKL", "ASKR",
+)
+
+
+def canonical_amphid_indices(
+    aconnectome_ids_path: str = "./pumpprobe/pumpprobe/aconnectome_ids.txt",
+) -> Tuple[List[int], List[str]]:
+    """Return canonical connectome indices and ordered names for the 20 amphid chemosensory neurons."""
+    neuron_names = np.loadtxt(aconnectome_ids_path, dtype=str)[:, 1]
+    name_to_idx = {str(n): int(i) for i, n in enumerate(neuron_names)}
+    indices = [name_to_idx[name] for name in AMPHID_CHEMOSENSORY_NAMES if name in name_to_idx]
+    names = [name for name in AMPHID_CHEMOSENSORY_NAMES if name in name_to_idx]
+    return indices, names
+
+
+class SensoryTransductionLayer(nn.Module):
+    """Symmetric, unsigned chemosensory transduction layer (c(t), dc/dt, adaptation) -> neuron currents.
+
+    Zero-initialized across concentration (w1), derivative (w2), and adaptation (w3) channels
+    so sensory ON/OFF polarity must be discovered from data rather than hand-coded.
+    """
+
+    def __init__(
+        self,
+        n_neurons: int = 300,
+        sensory_indices: Optional[Sequence[int]] = None,
+        aconnectome_ids_path: str = "./pumpprobe/pumpprobe/aconnectome_ids.txt",
+    ):
+        super().__init__()
+        self.n_neurons = int(n_neurons)
+        if sensory_indices is None:
+            sensory_indices, _ = canonical_amphid_indices(aconnectome_ids_path)
+        idx_t = torch.as_tensor(list(sensory_indices), dtype=torch.long)
+        self.register_buffer("sensory_idx", idx_t)
+        k = int(idx_t.numel())
+        self.w1 = nn.Parameter(torch.zeros(k))
+        self.w2 = nn.Parameter(torch.zeros(k))
+        self.w3 = nn.Parameter(torch.zeros(k))
+        self.log_tau_h = nn.Parameter(torch.full((k,), math.log(1.0)))
+        self.log_tau_a = nn.Parameter(torch.full((k,), math.log(6.0)))
+        self.log_g = nn.Parameter(torch.full((k,), math.log(0.05)))
+
+    def forward(self, conc: torch.Tensor, dt: float = 0.5) -> torch.Tensor:
+        squeezed = conc.dim() == 1
+        if conc.dim() == 3:
+            c = conc.squeeze(-1)
+        elif squeezed:
+            c = conc.unsqueeze(0)
+        else:
+            c = conc
+        bsz, n_t = c.shape
+        device, dtype = c.device, c.dtype
+        dc = torch.zeros_like(c)
+        if n_t > 1:
+            dc[:, 1:] = (c[:, 1:] - c[:, :-1]) / max(float(dt), 1e-4)
+
+        tau_h = torch.clamp(torch.exp(self.log_tau_h.to(device=device, dtype=dtype)), min=0.1, max=30.0)
+        tau_a = torch.clamp(torch.exp(self.log_tau_a.to(device=device, dtype=dtype)), min=0.5, max=60.0)
+        alpha_h = torch.exp(-float(dt) / tau_h)
+        alpha_a = torch.exp(-float(dt) / tau_a)
+        g = torch.clamp(torch.exp(self.log_g.to(device=device, dtype=dtype)), min=1e-4, max=2.0)
+
+        w1 = self.w1.to(device=device, dtype=dtype)
+        w2 = self.w2.to(device=device, dtype=dtype)
+        w3 = self.w3.to(device=device, dtype=dtype)
+        k = int(self.sensory_idx.numel())
+        h_state = torch.zeros((bsz, k), device=device, dtype=dtype)
+        a_state = torch.zeros((bsz, k), device=device, dtype=dtype)
+        sens_steps = []
+        for t in range(n_t):
+            c_t = c[:, t : t + 1]
+            dc_t = dc[:, t : t + 1]
+            a_state = alpha_a * a_state + (1.0 - alpha_a) * c_t
+            drive_t = w1 * c_t + w2 * dc_t + w3 * (c_t - a_state)
+            h_state = alpha_h * h_state + (1.0 - alpha_h) * drive_t
+            sens_steps.append(g * h_state)
+        sens_cur = torch.stack(sens_steps, dim=1)  # (B, T, K)
+        out = torch.zeros((bsz, n_t, self.n_neurons), device=device, dtype=dtype)
+        if k > 0:
+            out[:, :, self.sensory_idx] = sens_cur
+        return out.squeeze(0) if squeezed else out

@@ -531,8 +531,9 @@ def evaluate_predictions(
     )
     ssm_mod = getattr(dec, "latent_ssm", None)
     has_ssm = ssm_mod is not None
+    has_tone = bool(getattr(dec, "prestim_tone_bias", False))
     total_ssm_dim = int(getattr(ssm_mod, "total_z_dim", getattr(ssm_mod, "z_dim", 16))) if has_ssm else 0
-    has_history = has_prestim or has_ssm
+    has_history = has_prestim or has_ssm or has_tone
     adj = adjacency if adjacency is not None else _extract_adjacency(model)
     adj_t = (
         torch.as_tensor(adj, dtype=torch.float32, device=device)
@@ -575,7 +576,7 @@ def evaluate_predictions(
                 gate = None
                 guide_kwargs = dict(ExternalInput=stim, mask=None, y=None, noise_scale=noise)
             model_kwargs = dict(guide_kwargs)
-            if has_ssm and not has_prestim:
+            if (has_ssm or has_tone) and not has_prestim:
                 model_kwargs["pre_stim_obs"] = pre_obs
                 model_kwargs["pre_stim_mask"] = pre_mask
             model_kwargs_zero = dict(model_kwargs)

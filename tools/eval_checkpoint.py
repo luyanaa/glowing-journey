@@ -31,6 +31,9 @@ def main() -> None:
     p.add_argument("--wide-kinetics-priors", action="store_true")
     p.add_argument("--graded-inhibition-priors", action="store_true")
     p.add_argument("--nt-class-priors", action="store_true")
+    p.add_argument("--receptor-bipolar-priors", action="store_true")
+    p.add_argument("--syn-second-order", action="store_true")
+    p.add_argument("--prestim-tone-bias", action="store_true")
     p.add_argument("--per-edge-release", action="store_true")
     p.add_argument("--per-neuron-stim-gain", action="store_true")
     p.add_argument("--wide-amp-priors", action="store_true")
@@ -90,6 +93,21 @@ def main() -> None:
         or model_config.get("nt_class_priors", False)
         or any("wicks_g_max_class_z" in k for k in ms)
     )
+    eff_receptor_bipolar = bool(
+        args.receptor_bipolar_priors
+        or model_config.get("receptor_bipolar_priors", False)
+        or any("wicks_E_rev_post_by_nt_z" in k for k in ms)
+    )
+    eff_syn_second_order = bool(
+        args.syn_second_order
+        or model_config.get("syn_second_order", False)
+        or any("tau_syn_rise_class" in k for k in ms)
+    )
+    eff_prestim_tone = bool(
+        args.prestim_tone_bias
+        or model_config.get("prestim_tone_bias", False)
+        or any("prestim_tone_alpha" in k for k in ms)
+    )
     eff_split_extra = bool(
         args.split_extrasynaptic or any("extrasyn_np_gain" in k or "extrasyn_ma_gain" in k for k in ms)
     )
@@ -115,6 +133,8 @@ def main() -> None:
         shuffle_disjoint=args.shuffle_disjoint,
         graded_inhibition_priors=eff_graded_inh,
         nt_class_priors=eff_nt_class,
+        receptor_bipolar_priors=eff_receptor_bipolar,
+        syn_second_order=eff_syn_second_order,
     )
     use_prestim = not args.no_prestim_encoder
     if observer_config:
@@ -156,6 +176,7 @@ def main() -> None:
         num_worms=num_worms_ckpt,
         ssm_prestim_physics=observer_config.get("ssm_prestim_physics", True),
         wide_kinetics_priors=eff_wide_kin,
+        prestim_tone_bias=eff_prestim_tone,
     )
     model = vae.VAElegans(
         rec,
@@ -206,6 +227,9 @@ def main() -> None:
         "use_extrasynaptic": eff_use_extra,
         "split_extrasynaptic": eff_split_extra,
         "syn_filter": bool(args.syn_filter),
+        "receptor_bipolar_priors": eff_receptor_bipolar,
+        "syn_second_order": eff_syn_second_order,
+        "prestim_tone_bias": eff_prestim_tone,
         "prestim_oscillatory": bool(args.prestim_oscillatory),
         "dimensionless_physiology": bool(args.dimensionless_physiology),
         "per_neuron_kinetics": eff_per_neuron_kin,
