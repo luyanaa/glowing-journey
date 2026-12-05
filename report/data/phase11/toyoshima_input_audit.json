@@ -1,0 +1,106 @@
+{
+  "audit_type": "post_hoc_read_only_stimulus_input_check",
+  "audited_at_utc": "2026-12-05T10:30:05+00:00",
+  "cache": {
+    "name": "toyoshima_nacl_pre10_post60.npz",
+    "sha256": "7fee4d20d9782c230e68699663b74a7c67f5d455ab093b8eaa17ba3829317084",
+    "recordings": 21,
+    "trials": 582,
+    "pre_vols": 10,
+    "post_vols": 60,
+    "dt_seconds": 0.5
+  },
+  "runner": {
+    "file": "tools/run_wave2_ttt_and_transfer.py",
+    "sha256": "b06c34a03493927aa41bc0ca99614fb7b592336d3b0ebaefe7178de7f0cb9f2f",
+    "operation": "(dataset.stim_inputs.abs().amax(dim=-1) > 0).to(dtype=torch.float32)"
+  },
+  "direction_from_metadata": {
+    "down": "50 to 25 mM (even event_idx)",
+    "up": "25 to 50 mM (odd event_idx)"
+  },
+  "trials_by_direction": {
+    "down": 295,
+    "up": 287
+  },
+  "unique_runner_envelopes": 1,
+  "runner_envelope": {
+    "first_active_frame_zero_based": 10,
+    "active_frames": 60
+  },
+  "recordings_with_both_directions_at_identical_envelope": 21,
+  "folds": {
+    "fold0": {
+      "split_sha256": "8768d5f96f1972f06c6feb2d8d251275b9af8077771204a74bfd76dd56e23b53",
+      "train": {
+        "recordings": 11,
+        "trials_by_direction": {
+          "down": 151,
+          "up": 146
+        }
+      },
+      "val": {
+        "recordings": 3,
+        "trials_by_direction": {
+          "down": 45,
+          "up": 44
+        }
+      },
+      "test": {
+        "recordings": 7,
+        "trials_by_direction": {
+          "down": 99,
+          "up": 97
+        }
+      }
+    },
+    "fold1": {
+      "split_sha256": "44ce2af3e9b5e9c0e4f8e19b7be53211a74ce9e7093e7b40f87987ba6e68e296",
+      "train": {
+        "recordings": 11,
+        "trials_by_direction": {
+          "down": 153,
+          "up": 151
+        }
+      },
+      "val": {
+        "recordings": 3,
+        "trials_by_direction": {
+          "down": 44,
+          "up": 41
+        }
+      },
+      "test": {
+        "recordings": 7,
+        "trials_by_direction": {
+          "down": 98,
+          "up": 95
+        }
+      }
+    },
+    "fold2": {
+      "split_sha256": "eeb0e017be6c925e8ae1cc190cda70dee856af566ec63ebcfb2eae30a2cff0e7",
+      "train": {
+        "recordings": 11,
+        "trials_by_direction": {
+          "down": 145,
+          "up": 141
+        }
+      },
+      "val": {
+        "recordings": 3,
+        "trials_by_direction": {
+          "down": 52,
+          "up": 51
+        }
+      },
+      "test": {
+        "recordings": 7,
+        "trials_by_direction": {
+          "down": 98,
+          "up": 95
+        }
+      }
+    }
+  }
+}

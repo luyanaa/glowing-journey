@@ -1,0 +1,157 @@
+{
+  "n_models": 15,
+  "v_eq_mean_V": {
+    "mean": -0.06853158879445659,
+    "std": 0.0003003720113817149,
+    "n": 15
+  },
+  "v_rest_pre_mean_V": -0.042,
+  "pack_file": "functional_connectome_pack.npz",
+  "polarity_by_nt_class": {
+    "ACh": {
+      "n_edges": 1026,
+      "L1_biophys_Erev_minus_Veq_dst": {
+        "mean": 1.0,
+        "std": 0.0,
+        "n": 15
+      },
+      "legacy_Erev_minus_Vrest_pre_src": {
+        "mean": 0.8949967511371019,
+        "std": 0.027474976520085733,
+        "n": 15
+      },
+      "L2_jacobian_rest_frac_pos": {
+        "mean": 0.6890188434048082,
+        "std": 0.02433433320973375,
+        "n": 15
+      },
+      "L2_jacobian_high_frac_pos": {
+        "mean": 0.9746588693957112,
+        "std": 0.004873294346978561,
+        "n": 15
+      },
+      "L3_gcamp_kernel_auc_frac_pos": {
+        "mean": 0.917933723196881,
+        "std": 0.014814448397174667,
+        "n": 15
+      }
+    },
+    "Glu": {
+      "n_edges": 1450,
+      "L1_biophys_Erev_minus_Veq_dst": {
+        "mean": 0.991816091954023,
+        "std": 0.0018590865856694795,
+        "n": 15
+      },
+      "legacy_Erev_minus_Vrest_pre_src": {
+        "mean": 0.43760919540229887,
+        "std": 0.032743181912019054,
+        "n": 15
+      },
+      "L2_jacobian_rest_frac_pos": {
+        "mean": 0.6082758620689656,
+        "std": 0.023352455623016095,
+        "n": 15
+      },
+      "L2_jacobian_high_frac_pos": {
+        "mean": 0.8600459770114944,
+        "std": 0.015811585259324475,
+        "n": 15
+      },
+      "L3_gcamp_kernel_auc_frac_pos": {
+        "mean": 0.9303908045977013,
+        "std": 0.0109741784014103,
+        "n": 15
+      }
+    },
+    "GABA": {
+      "n_edges": 299,
+      "L1_biophys_Erev_minus_Veq_dst": {
+        "mean": 0.4078037904124861,
+        "std": 0.009414468903665502,
+        "n": 15
+      },
+      "legacy_Erev_minus_Vrest_pre_src": {
+        "mean": 0.3092530657748049,
+        "std": 0.02444208019076729,
+        "n": 15
+      },
+      "L2_jacobian_rest_frac_pos": {
+        "mean": 0.4793756967670012,
+        "std": 0.016417023608665895,
+        "n": 15
+      },
+      "L2_jacobian_high_frac_pos": {
+        "mean": 0.45462653288740246,
+        "std": 0.008237660290707329,
+        "n": 15
+      },
+      "L3_gcamp_kernel_auc_frac_pos": {
+        "mean": 0.5881828316610924,
+        "std": 0.024310975650425802,
+        "n": 15
+      }
+    },
+    "Other": {
+      "n_edges": 863,
+      "L1_biophys_Erev_minus_Veq_dst": {
+        "mean": 0.9998455001931248,
+        "std": 0.000407723957444368,
+        "n": 15
+      },
+      "legacy_Erev_minus_Vrest_pre_src": {
+        "mean": 0.6833526458091926,
+        "std": 0.039836754114556644,
+        "n": 15
+      },
+      "L2_jacobian_rest_frac_pos": {
+        "mean": 0.6193124758594052,
+        "std": 0.02862188226400266,
+        "n": 15
+      },
+      "L2_jacobian_high_frac_pos": {
+        "mean": 0.954577056778679,
+        "std": 0.008902671337596918,
+        "n": 15
+      },
+      "L3_gcamp_kernel_auc_frac_pos": {
+        "mean": 0.9568945538818076,
+        "std": 0.010675949431569933,
+        "n": 15
+      }
+    }
+  },
+  "level_concordance": {
+    "l1_vs_l2_rest": {
+      "mean": 0.6489829576690489,
+      "std": 0.020774799231741893,
+      "n": 15
+    },
+    "l1_vs_l2_high": {
+      "mean": 0.9198094190947407,
+      "std": 0.008970686956349354,
+      "n": 15
+    },
+    "l1_vs_l3_auc": {
+      "mean": 0.9132856881070184,
+      "std": 0.0076436703689016835,
+      "n": 15
+    },
+    "l2_rest_vs_l3_auc": {
+      "mean": 0.6530511269928532,
+      "std": 0.018826862771683262,
+      "n": 15
+    },
+    "l2_high_vs_l3_auc": {
+      "mean": 0.860106285504856,
+      "std": 0.009912149276559732,
+      "n": 15
+    }
+  },
+  "observed_kernel_sign_concordance": {
+    "n_wired_edges_abs_auc_gt_0_25": 1302,
+    "L1_vs_observed_randi": 0.6912442396313364,
+    "L3_pred_vs_observed_randi": 0.6981566820276498
+  },
+  "elapsed_s": 50.25
+}

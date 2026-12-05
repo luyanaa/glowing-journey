@@ -1,0 +1,104 @@
+{
+  "phase": 11,
+  "accelerator": "MTT S4000",
+  "archives": {
+    "completed-through-exp22.tgz": {
+      "sha256": "da1273aec07ca556aa47c89685a7544e13f2b417e55543e02be11a36b636bace"
+    },
+    "exp21-5fold-verified.tgz": {
+      "sha256": "857dc6137a78611c740aaa2f7fd300da898a5304574357bcb1da8cfa5b6f4cc7"
+    },
+    "wave3-verified.tgz": {
+      "sha256": "0246fedd33a4c297b3a19b45a610f43d5a0391a3ffb2af0ed82306f46f28f255"
+    }
+  },
+  "runner_and_source_sha256": {
+    "run_phase11_all.py": "b26fb114dc67614be0f2907e657ed82ec3f2b63afb14b38c2687f7bf7419d2c2",
+    "tools/run_wave2_ttt_and_transfer.py": "b06c34a03493927aa41bc0ca99614fb7b592336d3b0ebaefe7178de7f0cb9f2f",
+    "tools/run_wave3_breakthrough.py": "9639679bf6075a774b6662077e3d75e5d7620f48fd9bacabb466c32f437fcf9a",
+    "tools/wave1_diagnostics.py": "e214c053aa9539448e005250576c72c927add71afe2fbb3cfae6e3b5cc8c2d56",
+    "tools/eval_online_ttt.py": "acd2e623a07bf22192414f9a9e78ee30de9baab9281fe104cb70f2efd1ac2072",
+    "tools/audit_5fold_mechanisms.py": "987baf4d2891191d632df7be0f3c75d0f9581ad3c01e9572465fe7091d243113",
+    "c302.py": "f4f4b13d5be596bd733ca306a5883c7d90932d1532252d6486bb7cf40df3c37c",
+    "vae.py": "923caf72f2cffd527bb425f240df1e1f30852c8b2e86d0ea8bd0c7c949ce443b",
+    "pyro_svi_c302.py": "4caa7f6babb25fb4af7d94149cb97d98d55887dfdb3b46f99bd436f5e861bcfd",
+    "pyro_svi_vae.py": "7351e504e86fa9fae3663c30edd204291b0bbeea0914151a1e6b8e81cd502895",
+    "utils.py": "fc92674922ac7d85685333cab9444df2cb86f2fc2046da4e23a3b8dfbf3ef43c"
+  },
+  "locked_split_sha256": {
+    "archives/fold0/training/fold_0.json": "3de4283c6a4a13a7bdce10b5d8babd5a8af5ca03f18c8850d1bbf20dcb9f34c0",
+    "archives/fold1/training/fold_1.json": "aef710e293a7aeea153655d1592f3ef05dc8672698001cd0cabddb41a91f3968",
+    "archives/fold2/training/fold_2.json": "1559b08e2cfa2769d61c25b090b844474b0d542f55e0fc52d60f9445a7238a67",
+    "archives/fold3/training/fold_3.json": "b11e09b5fbad727930dba200d13c01fa239024488dea1af060b6b7fb531654b9",
+    "archives/fold4/training/fold_4.json": "66c349985497dc8f30106f47b1c5bb04ca14e094492c3ff6c71fe093e47746c1",
+    "r3_toyoshima/fold_0.json": "8768d5f96f1972f06c6feb2d8d251275b9af8077771204a74bfd76dd56e23b53",
+    "r3_toyoshima/fold_1.json": "44ce2af3e9b5e9c0e4f8e19b7be53211a74ce9e7093e7b40f87987ba6e68e296",
+    "r3_toyoshima/fold_2.json": "eeb0e017be6c925e8ae1cc190cda70dee856af566ec63ebcfb2eae30a2cff0e7"
+  },
+  "results": {
+    "audit_5fold_mechanisms_corrected.json": {
+      "archive": "completed-through-exp22.tgz",
+      "member": "phase11_wave1/audit_5fold_mechanisms_corrected.json",
+      "source_sha256": "6b4cf1851b543d93e795d8e00d0d65bf366ff0f8be73ab1740123850f667688d",
+      "published_sha256": "6b4cf1851b543d93e795d8e00d0d65bf366ff0f8be73ab1740123850f667688d"
+    },
+    "exp11_polarity_and_pack.json": {
+      "archive": "completed-through-exp22.tgz",
+      "member": "phase11_wave1/exp11_polarity_and_pack.json",
+      "source_sha256": "1492a8f9dcc142597d3577d0df13463d06c3e678e40cec7c8f8679ec2ace45aa",
+      "published_sha256": "1492a8f9dcc142597d3577d0df13463d06c3e678e40cec7c8f8679ec2ace45aa"
+    },
+    "functional_connectome_pack.npz": {
+      "archive": "completed-through-exp22.tgz",
+      "member": "phase11_wave1/functional_connectome_pack.npz",
+      "source_sha256": "7c2e85eefb675f268f62aa0bdb0d5c417c19f329512c1f86b42c6364c001135b",
+      "published_sha256": "7c2e85eefb675f268f62aa0bdb0d5c417c19f329512c1f86b42c6364c001135b"
+    },
+    "exp12_identifiability.json": {
+      "archive": "completed-through-exp22.tgz",
+      "member": "phase11_wave1/exp12_identifiability.json",
+      "source_sha256": "7f31b08af7d8a3a6b12a85d0ee8abf8ce121930af5ddaeb5fc29437892548004",
+      "published_sha256": "7f31b08af7d8a3a6b12a85d0ee8abf8ce121930af5ddaeb5fc29437892548004"
+    },
+    "exp13_dual_diagnostics.json": {
+      "archive": "completed-through-exp22.tgz",
+      "member": "phase11_wave1/exp13_dual_diagnostics.json",
+      "source_sha256": "cf0938670c2f72675e798d4ca4108dc5072d40dc32bbed5940007c5a0845d23d",
+      "published_sha256": "cf0938670c2f72675e798d4ca4108dc5072d40dc32bbed5940007c5a0845d23d"
+    },
+    "exp14_task2_5fold.json": {
+      "archive": "completed-through-exp22.tgz",
+      "member": "phase11_wave1/exp14_task2_5fold.json",
+      "source_sha256": "a7f8f8ee7815869975ca392bbc755bc30951f6fcae0d7047f6ac8eec81dfa0da",
+      "published_sha256": "a7f8f8ee7815869975ca392bbc755bc30951f6fcae0d7047f6ac8eec81dfa0da"
+    },
+    "exp22_toyoshima_frozen_transfer.json": {
+      "archive": "completed-through-exp22.tgz",
+      "member": "phase11_wave2/exp22_toyoshima_frozen_transfer.json",
+      "source_sha256": "aadfa5e29b585fd41139ab1bf2055eb030ee171a81005581a35deb1c3ea4db4a",
+      "published_sha256": "aadfa5e29b585fd41139ab1bf2055eb030ee171a81005581a35deb1c3ea4db4a"
+    },
+    "exp21_ttt_c_5fold.json": {
+      "archive": "exp21-5fold-verified.tgz",
+      "member": "phase11_wave2/exp21_ttt_c_5fold.json",
+      "source_sha256": "87ad47549a568c0b723c6158f26b476a0a686ee1c0cb5a7ba703a595e077213d",
+      "nonfinite_values_written_as_null": {
+        "NaN": 6
+      },
+      "published_sha256": "3ac303e7ba9407e1b7b4dd7ad5fa4d6be14c0e1131cc708299e7c3e774317e85"
+    },
+    "wave3_summary.json": {
+      "archive": "wave3-verified.tgz",
+      "member": "phase11_wave3/wave3_summary.json",
+      "source_sha256": "687609d03d5d3506ee9c79f9cabf1201bf78b1b4dcb14c27a39b13ab10299ca9",
+      "published_sha256": "687609d03d5d3506ee9c79f9cabf1201bf78b1b4dcb14c27a39b13ab10299ca9"
+    }
+  },
+  "toyoshima_input_audit": {
+    "file": "toyoshima_input_audit.json",
+    "sha256": "9f6359f550ccd3f9c37eecf0e894d2feacc097752fccb7a20cf1f71a61c0255f",
+    "scope": "post hoc audit of the cache loaded by the Exp 2.2 runner; no model was fitted"
+  },
+  "exp21_verified_at_utc": "2026-12-04T19:31:18+00:00",
+  "wave3_finished_at_utc": "2026-12-05T08:23:56+00:00"
+}
