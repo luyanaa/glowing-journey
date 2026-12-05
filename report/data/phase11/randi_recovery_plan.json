@@ -1,0 +1,114 @@
+{
+  "runner_sha256": "e136b3dab5f82c2362670ce207dca8fb07483eaa7b785e038d1aefb436a2f61a",
+  "cache_sha256": "0f5a3f72f86b9b18ef0bedac8a206c609af82dc35045c430862560f3a2e71359",
+  "source_sha256": {
+    "c302.py": "f4f4b13d5be596bd733ca306a5883c7d90932d1532252d6486bb7cf40df3c37c",
+    "vae.py": "923caf72f2cffd527bb425f240df1e1f30852c8b2e86d0ea8bd0c7c949ce443b",
+    "utils.py": "fc92674922ac7d85685333cab9444df2cb86f2fc2046da4e23a3b8dfbf3ef43c",
+    "pyro_svi_vae.py": "7351e504e86fa9fae3663c30edd204291b0bbeea0914151a1e6b8e81cd502895",
+    "pyro_svi_c302.py": "4caa7f6babb25fb4af7d94149cb97d98d55887dfdb3b46f99bd436f5e861bcfd",
+    "tools/audit_5fold_mechanisms.py": "987baf4d2891191d632df7be0f3c75d0f9581ad3c01e9572465fe7091d243113"
+  },
+  "anatomy_sha256": {
+    "data/CElegansNeuronTables.xls": "e6e2d51cd6a056c6058ec163bf6020d1a43a0a8d48719f09dddd8687c3956d74",
+    "data/herm_full_edgelist.csv": "01b156b5206241b9cb318f2243149e5174b9eb9c78cf7157bca7f03a00ae3891",
+    "data/edgelist_NP.csv": "bec5f0c9526db1523ed73fb6a8b386de95d48a2fd5eae75a9a4889758102389b",
+    "data/edgelist_MA.csv": "5a206a6743479f4ae11eb82456378051c5d9aeb56ea5c1f82b121671c7fa2aa3",
+    "pumpprobe/pumpprobe/aconnectome_ids.txt": "bfcde4c0ccaadce2f69f44c858caddd7c6f5b27aaac878975042b19fa3f7442d"
+  },
+  "split_sha256": [
+    "3de4283c6a4a13a7bdce10b5d8babd5a8af5ca03f18c8850d1bbf20dcb9f34c0",
+    "aef710e293a7aeea153655d1592f3ef05dc8672698001cd0cabddb41a91f3968",
+    "1559b08e2cfa2769d61c25b090b844474b0d542f55e0fc52d60f9445a7238a67",
+    "b11e09b5fbad727930dba200d13c01fa239024488dea1af060b6b7fb531654b9",
+    "66c349985497dc8f30106f47b1c5bb04ca14e094492c3ff6c71fe093e47746c1"
+  ],
+  "teacher_sha256": "58a49d794dad2d8d689de251015a7f5e4903e66eac8958035899cd23d9d8c14f",
+  "truth_sha256": "1744565552b9d189af4a32e356839772fc40e5a9199382f343b0862f2b35e420",
+  "data_sha256": {
+    "full_low": "906ac36070b6db780c6344ce45138361ceb0eb53513eb9cc022b884a437d2dd2",
+    "actual_low": "1a5b3238146120659a154e76f6dbb27b2aee2a39afac3e4ce62de082190e2d14",
+    "full_randi": "f04de7ab1da37fa90b3d6fbf6e22689d955e5114ab259863ca138eae2e8cc21a",
+    "actual_randi": "d0916a5ead7abb68f48ccc1c1a37fffd440256d0b798d781ff2edfe94fbf9e9e"
+  },
+  "teacher_absent_sites_set_to_prior": [
+    "decoder.model.synapse.extrasyn_ma_gain",
+    "decoder.model.synapse.extrasyn_np_gain",
+    "decoder.model.synapse.tau_ma",
+    "decoder.model.synapse.tau_np"
+  ],
+  "teacher_scalar_sites_broadcast": [
+    "decoder.gcamp.tau_ca",
+    "decoder.gcamp.k_off"
+  ],
+  "common_actual_entries_sha256": {
+    "low": "043f7756cc0b8fd4578cff3bb00458a862f02bff68c631219b801c7a782d28cf",
+    "randi": "404a74fdd89705d17d5be56271c556f9b44d63d6fb6deafc9b9e4b4a8b717e9a"
+  },
+  "cells": [
+    "full_low",
+    "full_randi",
+    "actual_low",
+    "actual_randi"
+  ],
+  "fold": 0,
+  "epochs": 20,
+  "weights": "same imputed Randi likelihood noise scale in all cells; global obs_sigma still learned",
+  "noise": {
+    "low_sigma": 0.02,
+    "randi_floor": 0.075,
+    "imputed_sigma": 0.05016105994582176,
+    "imputed_trial_neuron_fraction": 0.7851832077051927,
+    "distribution": "independent Gaussian multipliers shared across all four cells"
+  },
+  "coverage": {
+    "full": 1.0,
+    "actual": 0.21329983249581239
+  },
+  "fit_flags": [
+    "--batch-size",
+    "64",
+    "--substeps",
+    "4",
+    "--strain",
+    "wild-type",
+    "--norm-mode",
+    "dff_safe",
+    "--causal-preprocess",
+    "--dimensionless-physiology",
+    "--heterogeneous-leak-gauge",
+    "--direct-global-guide",
+    "--wide-amp-priors",
+    "--evoked-syn-priors",
+    "--split-extrasynaptic",
+    "--syn-filter",
+    "--stim-actuator",
+    "--per-neuron-kinetics",
+    "--per-neuron-stim-gain",
+    "--hop1-loss-weight",
+    "1.7",
+    "--stim-loss-weight",
+    "2.5",
+    "--kernel-loss-weight",
+    "0.5",
+    "--dynamics-loss-weight",
+    "0.25",
+    "--evoked-window-vols",
+    "16",
+    "--evoked-baseline-mode",
+    "linear",
+    "--val-num-samples",
+    "2",
+    "--skip-test-eval",
+    "--lr",
+    "0.005"
+  ],
+  "seeds": {
+    "fit": 42,
+    "truth_jitter": 2026,
+    "noise": 20261205
+  },
+  "metrics": "1-MSE(fit,truth)/MSE(prior,truth); clean common test kernels and synthetic parameters",
+  "accelerator": "MTT S4000",
+  "torch": "2.11.0.post1"
+}

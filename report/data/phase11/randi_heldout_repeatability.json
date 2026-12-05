@@ -1,0 +1,702 @@
+{
+  "cache_sha256": "0f5a3f72f86b9b18ef0bedac8a206c609af82dc35045c430862560f3a2e71359",
+  "split_sha256": [
+    "3de4283c6a4a13a7bdce10b5d8babd5a8af5ca03f18c8850d1bbf20dcb9f34c0",
+    "aef710e293a7aeea153655d1592f3ef05dc8672698001cd0cabddb41a91f3968",
+    "1559b08e2cfa2769d61c25b090b844474b0d542f55e0fc52d60f9445a7238a67",
+    "b11e09b5fbad727930dba200d13c01fa239024488dea1af060b6b7fb531654b9",
+    "66c349985497dc8f30106f47b1c5bb04ca14e094492c3ff6c71fe093e47746c1"
+  ],
+  "source_sha256": {
+    "c302.py": "f4f4b13d5be596bd733ca306a5883c7d90932d1532252d6486bb7cf40df3c37c",
+    "vae.py": "923caf72f2cffd527bb425f240df1e1f30852c8b2e86d0ea8bd0c7c949ce443b",
+    "utils.py": "fc92674922ac7d85685333cab9444df2cb86f2fc2046da4e23a3b8dfbf3ef43c",
+    "pyro_svi_vae.py": "7351e504e86fa9fae3663c30edd204291b0bbeea0914151a1e6b8e81cd502895",
+    "pyro_svi_c302.py": "4caa7f6babb25fb4af7d94149cb97d98d55887dfdb3b46f99bd436f5e861bcfd",
+    "tools/audit_5fold_mechanisms.py": "987baf4d2891191d632df7be0f3c75d0f9581ad3c01e9572465fe7091d243113"
+  },
+  "runner_sha256": {
+    "run_randi_repeatability.py": "f4692ecb6b3dc113fefac58a5db2a2f05480acf9efe0b70ad24ce3cbb4d4fd5f",
+    "run_randi_recovery_grid.py": "e136b3dab5f82c2362670ce207dca8fb07483eaa7b785e038d1aefb436a2f61a"
+  },
+  "pair_details_sha256": "f24492c5787704d2957b46112bc59527f6351cd91f4a40bd7c8060a248b4cab3",
+  "recordings": 110,
+  "trials": 3184,
+  "unit": "distinct atlas rec_id (recording, worm proxy)",
+  "windows": {
+    "real_onset_frame": 40,
+    "pseudo_onset_frame": 24,
+    "n_frames": 16,
+    "frame_seconds": 0.5,
+    "min_valid_pre_frames": 12,
+    "post": "all frames observed",
+    "real_pseudo_matching": "same trial/target/recording; no encoded pulse in pseudo window"
+  },
+  "gates": {
+    "train_recordings": 8,
+    "held_out_recordings": 4,
+    "absolute_mean_sign_floor": 0.02,
+    "absolute_peak_floor": 0.05,
+    "peak": "unique largest absolute departure, excluding first/last bins"
+  },
+  "aggregation": "trial average in a recording; unordered distinct recordings within a pair; equal pair weights per fold",
+  "folds": [
+    {
+      "fold": 0,
+      "recordings": {
+        "train": 70,
+        "val": 18,
+        "test": 22
+      },
+      "eligible_train_pairs": 380,
+      "all_real": {
+        "pairs": 156,
+        "recording_comparisons": 2228,
+        "real": {
+          "kernel_r": {
+            "pair_macro_mean": 0.033323648110254164,
+            "pairs_with_metric": 156,
+            "recording_comparisons_with_metric": 2228,
+            "recording_comparison_coverage": 1.0
+          },
+          "kernel_rmse": {
+            "pair_macro_mean": 0.2160407951308215,
+            "pairs_with_metric": 156,
+            "recording_comparisons_with_metric": 2228,
+            "recording_comparison_coverage": 1.0
+          },
+          "sign_agreement": {
+            "pair_macro_mean": 0.5863419441850815,
+            "pairs_with_metric": 153,
+            "recording_comparisons_with_metric": 1509,
+            "recording_comparison_coverage": 0.6772890484739676
+          },
+          "peak_mae_s": {
+            "pair_macro_mean": 2.3342084515925574,
+            "pairs_with_metric": 151,
+            "recording_comparisons_with_metric": 1115,
+            "recording_comparison_coverage": 0.5004488330341114
+          }
+        }
+      },
+      "matched_pseudo_control": {
+        "pairs": 156,
+        "recording_comparisons": 2228,
+        "real": {
+          "kernel_r": {
+            "pair_macro_mean": 0.033323648110254164,
+            "pairs_with_metric": 156,
+            "recording_comparisons_with_metric": 2228,
+            "recording_comparison_coverage": 1.0
+          },
+          "kernel_rmse": {
+            "pair_macro_mean": 0.2160407951308215,
+            "pairs_with_metric": 156,
+            "recording_comparisons_with_metric": 2228,
+            "recording_comparison_coverage": 1.0
+          },
+          "sign_agreement": {
+            "pair_macro_mean": 0.5863419441850815,
+            "pairs_with_metric": 153,
+            "recording_comparisons_with_metric": 1509,
+            "recording_comparison_coverage": 0.6772890484739676
+          },
+          "peak_mae_s": {
+            "pair_macro_mean": 2.3342084515925574,
+            "pairs_with_metric": 151,
+            "recording_comparisons_with_metric": 1115,
+            "recording_comparison_coverage": 0.5004488330341114
+          }
+        },
+        "pseudo": {
+          "kernel_r": {
+            "pair_macro_mean": -0.0006717998355078191,
+            "pairs_with_metric": 156,
+            "recording_comparisons_with_metric": 2228,
+            "recording_comparison_coverage": 1.0
+          },
+          "kernel_rmse": {
+            "pair_macro_mean": 0.18514760576496342,
+            "pairs_with_metric": 156,
+            "recording_comparisons_with_metric": 2228,
+            "recording_comparison_coverage": 1.0
+          },
+          "sign_agreement": {
+            "pair_macro_mean": 0.5024221809936096,
+            "pairs_with_metric": 154,
+            "recording_comparisons_with_metric": 1311,
+            "recording_comparison_coverage": 0.5884201077199281
+          },
+          "peak_mae_s": {
+            "pair_macro_mean": 2.2176587301587305,
+            "pairs_with_metric": 152,
+            "recording_comparisons_with_metric": 1170,
+            "recording_comparison_coverage": 0.5251346499102334
+          }
+        },
+        "real_minus_pseudo_jointly_callable": {
+          "kernel_r": {
+            "pair_macro_mean": 0.03399544794576198,
+            "pairs_with_metric": 156,
+            "recording_comparisons_with_metric": 2228,
+            "recording_comparison_coverage": 1.0
+          },
+          "kernel_rmse": {
+            "pair_macro_mean": 0.030893189365858074,
+            "pairs_with_metric": 156,
+            "recording_comparisons_with_metric": 2228,
+            "recording_comparison_coverage": 1.0
+          },
+          "sign_agreement": {
+            "pair_macro_mean": 0.05556110556110556,
+            "pairs_with_metric": 143,
+            "recording_comparisons_with_metric": 946,
+            "recording_comparison_coverage": 0.4245960502692998
+          },
+          "peak_mae_s": {
+            "pair_macro_mean": 0.09069767441860463,
+            "pairs_with_metric": 129,
+            "recording_comparisons_with_metric": 610,
+            "recording_comparison_coverage": 0.2737881508078995
+          }
+        }
+      }
+    },
+    {
+      "fold": 1,
+      "recordings": {
+        "train": 70,
+        "val": 18,
+        "test": 22
+      },
+      "eligible_train_pairs": 359,
+      "all_real": {
+        "pairs": 158,
+        "recording_comparisons": 2228,
+        "real": {
+          "kernel_r": {
+            "pair_macro_mean": 0.015118578092006587,
+            "pairs_with_metric": 158,
+            "recording_comparisons_with_metric": 2228,
+            "recording_comparison_coverage": 1.0
+          },
+          "kernel_rmse": {
+            "pair_macro_mean": 0.20091661726950372,
+            "pairs_with_metric": 158,
+            "recording_comparisons_with_metric": 2228,
+            "recording_comparison_coverage": 1.0
+          },
+          "sign_agreement": {
+            "pair_macro_mean": 0.5650543900543901,
+            "pairs_with_metric": 156,
+            "recording_comparisons_with_metric": 1518,
+            "recording_comparison_coverage": 0.6813285457809695
+          },
+          "peak_mae_s": {
+            "pair_macro_mean": 2.283090364381755,
+            "pairs_with_metric": 151,
+            "recording_comparisons_with_metric": 1185,
+            "recording_comparison_coverage": 0.531867145421903
+          }
+        }
+      },
+      "matched_pseudo_control": {
+        "pairs": 158,
+        "recording_comparisons": 2228,
+        "real": {
+          "kernel_r": {
+            "pair_macro_mean": 0.015118578092006587,
+            "pairs_with_metric": 158,
+            "recording_comparisons_with_metric": 2228,
+            "recording_comparison_coverage": 1.0
+          },
+          "kernel_rmse": {
+            "pair_macro_mean": 0.20091661726950372,
+            "pairs_with_metric": 158,
+            "recording_comparisons_with_metric": 2228,
+            "recording_comparison_coverage": 1.0
+          },
+          "sign_agreement": {
+            "pair_macro_mean": 0.5650543900543901,
+            "pairs_with_metric": 156,
+            "recording_comparisons_with_metric": 1518,
+            "recording_comparison_coverage": 0.6813285457809695
+          },
+          "peak_mae_s": {
+            "pair_macro_mean": 2.283090364381755,
+            "pairs_with_metric": 151,
+            "recording_comparisons_with_metric": 1185,
+            "recording_comparison_coverage": 0.531867145421903
+          }
+        },
+        "pseudo": {
+          "kernel_r": {
+            "pair_macro_mean": 0.008901364199994606,
+            "pairs_with_metric": 158,
+            "recording_comparisons_with_metric": 2225,
+            "recording_comparison_coverage": 0.998653500897666
+          },
+          "kernel_rmse": {
+            "pair_macro_mean": 0.16955648799471354,
+            "pairs_with_metric": 158,
+            "recording_comparisons_with_metric": 2228,
+            "recording_comparison_coverage": 1.0
+          },
+          "sign_agreement": {
+            "pair_macro_mean": 0.44449775277800757,
+            "pairs_with_metric": 157,
+            "recording_comparisons_with_metric": 1313,
+            "recording_comparison_coverage": 0.5893177737881508
+          },
+          "peak_mae_s": {
+            "pair_macro_mean": 2.3188556067588326,
+            "pairs_with_metric": 155,
+            "recording_comparisons_with_metric": 1198,
+            "recording_comparison_coverage": 0.5377019748653501
+          }
+        },
+        "real_minus_pseudo_jointly_callable": {
+          "kernel_r": {
+            "pair_macro_mean": 0.007212587578285462,
+            "pairs_with_metric": 158,
+            "recording_comparisons_with_metric": 2225,
+            "recording_comparison_coverage": 0.998653500897666
+          },
+          "kernel_rmse": {
+            "pair_macro_mean": 0.0313601292747902,
+            "pairs_with_metric": 158,
+            "recording_comparisons_with_metric": 2228,
+            "recording_comparison_coverage": 1.0
+          },
+          "sign_agreement": {
+            "pair_macro_mean": 0.11599976599976601,
+            "pairs_with_metric": 148,
+            "recording_comparisons_with_metric": 956,
+            "recording_comparison_coverage": 0.42908438061041293
+          },
+          "peak_mae_s": {
+            "pair_macro_mean": 0.08486924745917551,
+            "pairs_with_metric": 139,
+            "recording_comparisons_with_metric": 690,
+            "recording_comparison_coverage": 0.3096947935368043
+          }
+        }
+      }
+    },
+    {
+      "fold": 2,
+      "recordings": {
+        "train": 70,
+        "val": 18,
+        "test": 22
+      },
+      "eligible_train_pairs": 390,
+      "all_real": {
+        "pairs": 165,
+        "recording_comparisons": 2115,
+        "real": {
+          "kernel_r": {
+            "pair_macro_mean": 0.049610222984220256,
+            "pairs_with_metric": 165,
+            "recording_comparisons_with_metric": 2115,
+            "recording_comparison_coverage": 1.0
+          },
+          "kernel_rmse": {
+            "pair_macro_mean": 0.22861520370332342,
+            "pairs_with_metric": 165,
+            "recording_comparisons_with_metric": 2115,
+            "recording_comparison_coverage": 1.0
+          },
+          "sign_agreement": {
+            "pair_macro_mean": 0.5477651183172655,
+            "pairs_with_metric": 163,
+            "recording_comparisons_with_metric": 1398,
+            "recording_comparison_coverage": 0.6609929078014184
+          },
+          "peak_mae_s": {
+            "pair_macro_mean": 2.251869322152341,
+            "pairs_with_metric": 159,
+            "recording_comparisons_with_metric": 1059,
+            "recording_comparison_coverage": 0.500709219858156
+          }
+        }
+      },
+      "matched_pseudo_control": {
+        "pairs": 165,
+        "recording_comparisons": 2115,
+        "real": {
+          "kernel_r": {
+            "pair_macro_mean": 0.049610222984220256,
+            "pairs_with_metric": 165,
+            "recording_comparisons_with_metric": 2115,
+            "recording_comparison_coverage": 1.0
+          },
+          "kernel_rmse": {
+            "pair_macro_mean": 0.22861520370332342,
+            "pairs_with_metric": 165,
+            "recording_comparisons_with_metric": 2115,
+            "recording_comparison_coverage": 1.0
+          },
+          "sign_agreement": {
+            "pair_macro_mean": 0.5477651183172655,
+            "pairs_with_metric": 163,
+            "recording_comparisons_with_metric": 1398,
+            "recording_comparison_coverage": 0.6609929078014184
+          },
+          "peak_mae_s": {
+            "pair_macro_mean": 2.251869322152341,
+            "pairs_with_metric": 159,
+            "recording_comparisons_with_metric": 1059,
+            "recording_comparison_coverage": 0.500709219858156
+          }
+        },
+        "pseudo": {
+          "kernel_r": {
+            "pair_macro_mean": 0.0035504836808667108,
+            "pairs_with_metric": 165,
+            "recording_comparisons_with_metric": 2115,
+            "recording_comparison_coverage": 1.0
+          },
+          "kernel_rmse": {
+            "pair_macro_mean": 0.17925443018345538,
+            "pairs_with_metric": 165,
+            "recording_comparisons_with_metric": 2115,
+            "recording_comparison_coverage": 1.0
+          },
+          "sign_agreement": {
+            "pair_macro_mean": 0.48594944150499714,
+            "pairs_with_metric": 162,
+            "recording_comparisons_with_metric": 1273,
+            "recording_comparison_coverage": 0.6018912529550827
+          },
+          "peak_mae_s": {
+            "pair_macro_mean": 2.2661638568470868,
+            "pairs_with_metric": 161,
+            "recording_comparisons_with_metric": 1126,
+            "recording_comparison_coverage": 0.532387706855792
+          }
+        },
+        "real_minus_pseudo_jointly_callable": {
+          "kernel_r": {
+            "pair_macro_mean": 0.04605973930335356,
+            "pairs_with_metric": 165,
+            "recording_comparisons_with_metric": 2115,
+            "recording_comparison_coverage": 1.0
+          },
+          "kernel_rmse": {
+            "pair_macro_mean": 0.04936077351986803,
+            "pairs_with_metric": 165,
+            "recording_comparisons_with_metric": 2115,
+            "recording_comparison_coverage": 1.0
+          },
+          "sign_agreement": {
+            "pair_macro_mean": 0.05416282642089094,
+            "pairs_with_metric": 155,
+            "recording_comparisons_with_metric": 889,
+            "recording_comparison_coverage": 0.4203309692671395
+          },
+          "peak_mae_s": {
+            "pair_macro_mean": 0.09207482993197282,
+            "pairs_with_metric": 140,
+            "recording_comparisons_with_metric": 588,
+            "recording_comparison_coverage": 0.27801418439716313
+          }
+        }
+      }
+    },
+    {
+      "fold": 3,
+      "recordings": {
+        "train": 70,
+        "val": 18,
+        "test": 22
+      },
+      "eligible_train_pairs": 364,
+      "all_real": {
+        "pairs": 150,
+        "recording_comparisons": 2048,
+        "real": {
+          "kernel_r": {
+            "pair_macro_mean": 0.03665805215865312,
+            "pairs_with_metric": 150,
+            "recording_comparisons_with_metric": 2048,
+            "recording_comparison_coverage": 1.0
+          },
+          "kernel_rmse": {
+            "pair_macro_mean": 0.17839819658835224,
+            "pairs_with_metric": 150,
+            "recording_comparisons_with_metric": 2048,
+            "recording_comparison_coverage": 1.0
+          },
+          "sign_agreement": {
+            "pair_macro_mean": 0.5639288904595028,
+            "pairs_with_metric": 147,
+            "recording_comparisons_with_metric": 1369,
+            "recording_comparison_coverage": 0.66845703125
+          },
+          "peak_mae_s": {
+            "pair_macro_mean": 2.3720188902007084,
+            "pairs_with_metric": 143,
+            "recording_comparisons_with_metric": 959,
+            "recording_comparison_coverage": 0.46826171875
+          }
+        }
+      },
+      "matched_pseudo_control": {
+        "pairs": 150,
+        "recording_comparisons": 2048,
+        "real": {
+          "kernel_r": {
+            "pair_macro_mean": 0.03665805215865312,
+            "pairs_with_metric": 150,
+            "recording_comparisons_with_metric": 2048,
+            "recording_comparison_coverage": 1.0
+          },
+          "kernel_rmse": {
+            "pair_macro_mean": 0.17839819658835224,
+            "pairs_with_metric": 150,
+            "recording_comparisons_with_metric": 2048,
+            "recording_comparison_coverage": 1.0
+          },
+          "sign_agreement": {
+            "pair_macro_mean": 0.5639288904595028,
+            "pairs_with_metric": 147,
+            "recording_comparisons_with_metric": 1369,
+            "recording_comparison_coverage": 0.66845703125
+          },
+          "peak_mae_s": {
+            "pair_macro_mean": 2.3720188902007084,
+            "pairs_with_metric": 143,
+            "recording_comparisons_with_metric": 959,
+            "recording_comparison_coverage": 0.46826171875
+          }
+        },
+        "pseudo": {
+          "kernel_r": {
+            "pair_macro_mean": -0.0026686732659995526,
+            "pairs_with_metric": 150,
+            "recording_comparisons_with_metric": 2048,
+            "recording_comparison_coverage": 1.0
+          },
+          "kernel_rmse": {
+            "pair_macro_mean": 0.14344976220665492,
+            "pairs_with_metric": 150,
+            "recording_comparisons_with_metric": 2048,
+            "recording_comparison_coverage": 1.0
+          },
+          "sign_agreement": {
+            "pair_macro_mean": 0.550477262977263,
+            "pairs_with_metric": 148,
+            "recording_comparisons_with_metric": 1194,
+            "recording_comparison_coverage": 0.5830078125
+          },
+          "peak_mae_s": {
+            "pair_macro_mean": 2.322512315270936,
+            "pairs_with_metric": 145,
+            "recording_comparisons_with_metric": 1044,
+            "recording_comparison_coverage": 0.509765625
+          }
+        },
+        "real_minus_pseudo_jointly_callable": {
+          "kernel_r": {
+            "pair_macro_mean": 0.03932672542465267,
+            "pairs_with_metric": 150,
+            "recording_comparisons_with_metric": 2048,
+            "recording_comparison_coverage": 1.0
+          },
+          "kernel_rmse": {
+            "pair_macro_mean": 0.034948434381697334,
+            "pairs_with_metric": 150,
+            "recording_comparisons_with_metric": 2048,
+            "recording_comparison_coverage": 1.0
+          },
+          "sign_agreement": {
+            "pair_macro_mean": -0.0016553287981859416,
+            "pairs_with_metric": 140,
+            "recording_comparisons_with_metric": 841,
+            "recording_comparison_coverage": 0.41064453125
+          },
+          "peak_mae_s": {
+            "pair_macro_mean": 0.08579365079365077,
+            "pairs_with_metric": 120,
+            "recording_comparisons_with_metric": 533,
+            "recording_comparison_coverage": 0.26025390625
+          }
+        }
+      }
+    },
+    {
+      "fold": 4,
+      "recordings": {
+        "train": 70,
+        "val": 18,
+        "test": 22
+      },
+      "eligible_train_pairs": 322,
+      "all_real": {
+        "pairs": 139,
+        "recording_comparisons": 1944,
+        "real": {
+          "kernel_r": {
+            "pair_macro_mean": 0.0642550252911047,
+            "pairs_with_metric": 139,
+            "recording_comparisons_with_metric": 1944,
+            "recording_comparison_coverage": 1.0
+          },
+          "kernel_rmse": {
+            "pair_macro_mean": 0.2135165681863935,
+            "pairs_with_metric": 139,
+            "recording_comparisons_with_metric": 1944,
+            "recording_comparison_coverage": 1.0
+          },
+          "sign_agreement": {
+            "pair_macro_mean": 0.5463971679799018,
+            "pairs_with_metric": 139,
+            "recording_comparisons_with_metric": 1338,
+            "recording_comparison_coverage": 0.6882716049382716
+          },
+          "peak_mae_s": {
+            "pair_macro_mean": 2.353683035714286,
+            "pairs_with_metric": 128,
+            "recording_comparisons_with_metric": 958,
+            "recording_comparison_coverage": 0.492798353909465
+          }
+        }
+      },
+      "matched_pseudo_control": {
+        "pairs": 139,
+        "recording_comparisons": 1944,
+        "real": {
+          "kernel_r": {
+            "pair_macro_mean": 0.0642550252911047,
+            "pairs_with_metric": 139,
+            "recording_comparisons_with_metric": 1944,
+            "recording_comparison_coverage": 1.0
+          },
+          "kernel_rmse": {
+            "pair_macro_mean": 0.2135165681863935,
+            "pairs_with_metric": 139,
+            "recording_comparisons_with_metric": 1944,
+            "recording_comparison_coverage": 1.0
+          },
+          "sign_agreement": {
+            "pair_macro_mean": 0.5463971679799018,
+            "pairs_with_metric": 139,
+            "recording_comparisons_with_metric": 1338,
+            "recording_comparison_coverage": 0.6882716049382716
+          },
+          "peak_mae_s": {
+            "pair_macro_mean": 2.353683035714286,
+            "pairs_with_metric": 128,
+            "recording_comparisons_with_metric": 958,
+            "recording_comparison_coverage": 0.492798353909465
+          }
+        },
+        "pseudo": {
+          "kernel_r": {
+            "pair_macro_mean": 0.012005358374837615,
+            "pairs_with_metric": 139,
+            "recording_comparisons_with_metric": 1944,
+            "recording_comparison_coverage": 1.0
+          },
+          "kernel_rmse": {
+            "pair_macro_mean": 0.18669293685800406,
+            "pairs_with_metric": 139,
+            "recording_comparisons_with_metric": 1944,
+            "recording_comparison_coverage": 1.0
+          },
+          "sign_agreement": {
+            "pair_macro_mean": 0.53228088336784,
+            "pairs_with_metric": 138,
+            "recording_comparisons_with_metric": 1273,
+            "recording_comparison_coverage": 0.654835390946502
+          },
+          "peak_mae_s": {
+            "pair_macro_mean": 2.2971790890269146,
+            "pairs_with_metric": 138,
+            "recording_comparisons_with_metric": 1113,
+            "recording_comparison_coverage": 0.5725308641975309
+          }
+        },
+        "real_minus_pseudo_jointly_callable": {
+          "kernel_r": {
+            "pair_macro_mean": 0.05224966691626709,
+            "pairs_with_metric": 139,
+            "recording_comparisons_with_metric": 1944,
+            "recording_comparison_coverage": 1.0
+          },
+          "kernel_rmse": {
+            "pair_macro_mean": 0.02682363132838943,
+            "pairs_with_metric": 139,
+            "recording_comparisons_with_metric": 1944,
+            "recording_comparison_coverage": 1.0
+          },
+          "sign_agreement": {
+            "pair_macro_mean": 0.03948853615520281,
+            "pairs_with_metric": 135,
+            "recording_comparisons_with_metric": 891,
+            "recording_comparison_coverage": 0.4583333333333333
+          },
+          "peak_mae_s": {
+            "pair_macro_mean": -0.038628899835796426,
+            "pairs_with_metric": 116,
+            "recording_comparisons_with_metric": 601,
+            "recording_comparison_coverage": 0.30915637860082307
+          }
+        }
+      }
+    }
+  ],
+  "synapse_class_pair_counts": {
+    "ACh_only": {
+      "graph_pairs": 844,
+      "held_out_pair_folds": 112,
+      "matched_pair_folds": 112,
+      "unique_held_out_pairs": 44
+    },
+    "Glu_only": {
+      "graph_pairs": 1133,
+      "held_out_pair_folds": 271,
+      "matched_pair_folds": 271,
+      "unique_held_out_pairs": 96
+    },
+    "GABA_only": {
+      "graph_pairs": 219,
+      "held_out_pair_folds": 7,
+      "matched_pair_folds": 7,
+      "unique_held_out_pairs": 3
+    },
+    "Gap_only": {
+      "graph_pairs": 1440,
+      "held_out_pair_folds": 196,
+      "matched_pair_folds": 196,
+      "unique_held_out_pairs": 63
+    },
+    "Chem_plus_Gap": {
+      "graph_pairs": 720,
+      "held_out_pair_folds": 117,
+      "matched_pair_folds": 117,
+      "unique_held_out_pairs": 37
+    },
+    "Other_or_Mixed_Chem": {
+      "graph_pairs": 688,
+      "held_out_pair_folds": 65,
+      "matched_pair_folds": 65,
+      "unique_held_out_pairs": 27
+    }
+  },
+  "held_out_pair_test_fold_frequency": {
+    "1": 52,
+    "2": 70,
+    "3": 58,
+    "4": 48,
+    "5": 42
+  },
+  "matched_pair_test_fold_frequency": {
+    "1": 52,
+    "2": 70,
+    "3": 58,
+    "4": 48,
+    "5": 42
+  }
+}
